@@ -20,6 +20,7 @@ import {
   DelegatedUser,
   ScheduledActivity,
   HomeroomClass,
+  FinanceTransaction,
 } from '../types';
 import { DEFAULT_CRITERIA_CATEGORIES, DEFAULT_CRITERIA_ITEMS } from '../data/defaultCriteria';
 import { DEFAULT_STUDENTS } from '../data/defaultStudents';
@@ -33,6 +34,7 @@ import {
   DEFAULT_DELEGATED_USERS,
   DEFAULT_SCHEDULED_ACTIVITIES,
   DEFAULT_HOMEROOM_CLASSES,
+  DEFAULT_FINANCE_TRANSACTIONS,
 } from '../utils/storage';
 
 // Collection and Document paths
@@ -49,6 +51,7 @@ const PATHS = {
   DELEGATED_USERS: 'delegated_users',
   SCHEDULED_ACTIVITIES: 'scheduled_activities',
   HOMEROOM_CLASSES: 'homeroom_classes',
+  FINANCE_TRANSACTIONS: 'finance_transactions',
 };
 
 // Check and seed initial data if Firestore database is empty
@@ -107,6 +110,11 @@ export async function initializeCloudDatabaseIfNeeded() {
         batch.set(doc(db, PATHS.HOMEROOM_CLASSES, hc.id), hc);
       }
 
+      // Seed Finance Transactions
+      for (const ft of DEFAULT_FINANCE_TRANSACTIONS) {
+        batch.set(doc(db, PATHS.FINANCE_TRANSACTIONS, ft.id), ft);
+      }
+
       await batch.commit();
       console.log('Initial class data successfully seeded to Cloud Firestore!');
     } else {
@@ -138,6 +146,17 @@ export async function initializeCloudDatabaseIfNeeded() {
           const b = writeBatch(db);
           for (const hc of DEFAULT_HOMEROOM_CLASSES) {
             b.set(doc(db, PATHS.HOMEROOM_CLASSES, hc.id), hc);
+          }
+          b.commit().catch(console.error);
+        }
+      }).catch(console.error);
+
+      // Check if finance transactions need initial seed (only if never initialized in localStorage)
+      getDocs(collection(db, PATHS.FINANCE_TRANSACTIONS)).then((finSnap) => {
+        if (finSnap.empty && !localStorage.getItem('thidua_finance_transactions_v1')) {
+          const b = writeBatch(db);
+          for (const ft of DEFAULT_FINANCE_TRANSACTIONS) {
+            b.set(doc(db, PATHS.FINANCE_TRANSACTIONS, ft.id), ft);
           }
           b.commit().catch(console.error);
         }
@@ -488,3 +507,44 @@ export async function cloudSaveHomeroomClass(cls: HomeroomClass) {
 export async function cloudDeleteHomeroomClass(classId: string) {
   await deleteDoc(doc(db, PATHS.HOMEROOM_CLASSES, classId));
 }
+
+// Subscribe to Realtime Finance Transactions (Treasurer thu/chi)
+export function subscribeToFinanceTransactions(
+  callback: (transactions: FinanceTransaction[]) => void
+) {
+  return onSnapshot(
+    collection(db, PATHS.FINANCE_TRANSACTIONS),
+    (snapshot) => {
+      const list: FinanceTransaction[] = [];
+      snapshot.forEach((d) => {
+        list.push(d.data() as FinanceTransaction);
+      });
+      list.sort((a, b) => {
+        if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+        return a.createdAt > b.createdAt ? -1 : 1;
+      });
+      callback(list);
+    },
+    (err) => {
+      console.warn('Realtime finance transactions sync fallback:', err);
+    }
+  );
+}
+
+export async function cloudSaveFinanceTransaction(tx: FinanceTransaction) {
+  await setDoc(doc(db, PATHS.FINANCE_TRANSACTIONS, tx.id), tx);
+}
+
+export async function cloudDeleteFinanceTransaction(txId: string) {
+  await deleteDoc(doc(db, PATHS.FINANCE_TRANSACTIONS, txId));
+}
+
+export async function cloudBatchDeleteFinanceTransactions(txIds: string[]) {
+  if (txIds.length === 0) return;
+  const batch = writeBatch(db);
+  for (const id of txIds) {
+    batch.delete(doc(db, PATHS.FINANCE_TRANSACTIONS, id));
+  }
+  await batch.commit();
+}
+

@@ -199,6 +199,31 @@
         "createdAt": { "type": "string" }
       },
       "required": ["id", "className", "homeroomTeacher", "isActive"]
+    },
+    "FinanceTransaction": {
+      "title": "FinanceTransaction",
+      "description": "Giao dịch thu/chi quỹ lớp và báo cáo tài chính của Thủ quỹ",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "className": { "type": "string" },
+        "type": { "type": "string" },
+        "amount": { "type": "number" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "date": { "type": "string" },
+        "week": { "type": "number" },
+        "semester": { "type": "number" },
+        "payerOrReceiver": { "type": "string" },
+        "studentId": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "voucherCode": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "className", "type", "amount", "category", "title", "date"]
     }
   },
   "firestore": {
@@ -245,6 +270,10 @@
     "/homeroom_classes/{classId}": {
       "schema": "HomeroomClass",
       "description": "Danh sách các lớp chủ nhiệm trong hệ thống đa lớp"
+    },
+    "/finance_transactions/{txId}": {
+      "schema": "FinanceTransaction",
+      "description": "Sổ thu chi quỹ lớp và báo cáo tài chính của Thủ quỹ"
     }
   }
 }

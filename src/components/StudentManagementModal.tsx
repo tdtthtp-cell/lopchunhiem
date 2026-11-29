@@ -1226,6 +1226,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                             <option value="Lớp phó học tập">Lớp phó học tập</option>
                             <option value="Lớp phó lao động">Lớp phó lao động</option>
                             <option value="Cán sự cờ đỏ">Cán sự cờ đỏ</option>
+                            <option value="Thủ quỹ">Thủ quỹ</option>
                           </select>
                         </td>
                         <td className="py-2 px-2">
@@ -1329,6 +1330,8 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                               ? 'bg-blue-100 text-blue-800'
                               : st.role === 'Cán sự cờ đỏ'
                               ? 'bg-rose-100 text-rose-800'
+                              : st.role === 'Thủ quỹ'
+                              ? 'bg-teal-100 text-teal-800'
                               : 'bg-slate-100 text-slate-600'
                           }`}
                         >
@@ -1681,6 +1684,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                                   Lớp phó lao động
                                 </option>
                                 <option value="Cán sự cờ đỏ">Cán sự cờ đỏ</option>
+                                <option value="Thủ quỹ">Thủ quỹ</option>
                               </select>
                             </td>
                             <td className="py-1.5 px-2">
@@ -1857,6 +1861,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                     <option value="Lớp phó học tập">Lớp phó học tập</option>
                     <option value="Lớp phó lao động">Lớp phó lao động</option>
                     <option value="Cán sự cờ đỏ">Cán sự cờ đỏ</option>
+                    <option value="Thủ quỹ">Thủ quỹ</option>
                   </select>
                 </div>
 
@@ -2121,6 +2126,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                     <option value="Lớp phó học tập">Lớp phó học tập</option>
                     <option value="Lớp phó lao động">Lớp phó lao động</option>
                     <option value="Cán sự cờ đỏ">Cán sự cờ đỏ</option>
+                    <option value="Thủ quỹ">Thủ quỹ</option>
                   </select>
                 </div>
               </div>

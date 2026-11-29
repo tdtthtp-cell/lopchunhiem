@@ -103,6 +103,7 @@ export function parseStudentsFromExcel(file: File): Promise<Student[]> {
           else if (roleRaw.toLowerCase().includes('học tập')) role = 'Lớp phó học tập';
           else if (roleRaw.toLowerCase().includes('lao động')) role = 'Lớp phó lao động';
           else if (roleRaw.toLowerCase().includes('cờ đỏ')) role = 'Cán sự cờ đỏ';
+          else if (roleRaw.toLowerCase().includes('thủ quỹ') || roleRaw.toLowerCase().includes('thu quy')) role = 'Thủ quỹ';
 
           const parentName = String(row['Phụ Huynh'] || row['Phu huynh'] || row['parentName'] || `Phụ huynh ${fullName}`).trim();
           const parentPhone = String(row['SĐT Phụ Huynh'] || row['SDT'] || row['Phone'] || '0900000000').trim();

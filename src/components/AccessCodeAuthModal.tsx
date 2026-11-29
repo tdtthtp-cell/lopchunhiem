@@ -20,6 +20,7 @@ import {
   DelegatedUser,
   DelegatedPermission,
   HomeroomClass,
+  Student,
 } from '../types';
 import { signInWithGooglePopup, SUPER_ADMIN_EMAIL } from '../firebase';
 
@@ -33,6 +34,7 @@ export interface PendingRoleAuth {
   matchedClass?: HomeroomClass;
   updatedTeacherName?: string;
   updatedAcademicYear?: string;
+  updatedTreasurerName?: string;
   roleKey?: keyof AccessCodesConfig;
   delegatedUserId?: string;
   delegatedPermissions?: DelegatedPermission;
@@ -44,6 +46,7 @@ interface AccessCodeAuthModalProps {
   currentClassName?: string;
   homeroomClasses?: HomeroomClass[];
   delegatedUsers?: DelegatedUser[];
+  students?: Student[];
   onSuccess: (roleAuth: PendingRoleAuth) => void;
   onCancel: () => void;
 }
@@ -54,6 +57,7 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
   currentClassName = 'Lớp 10A3',
   homeroomClasses = [],
   delegatedUsers = [],
+  students = [],
   onSuccess,
   onCancel,
 }) => {
@@ -67,6 +71,14 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
     homeroomClasses.find((c) => c.className === selectedClassName) ||
     homeroomClasses[0];
 
+  // Students in selected class & student holding 'Thủ quỹ' role
+  const selectedClassStudents = students.filter(
+    (s) => (s.className || 'Lớp 10A3') === selectedClassName
+  );
+  const roleTreasurerStudent = selectedClassStudents.find(
+    (s) => s.role === 'Thủ quỹ'
+  );
+
   // Dynamic teacher name & academic year (changes by school year, never hardcoded to class name)
   const [teacherNameInput, setTeacherNameInput] = useState<string>(
     selectedClassObj?.homeroomTeacher || ''
@@ -74,20 +86,42 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
   const [academicYearInput, setAcademicYearInput] = useState<string>(
     selectedClassObj?.academicYear || '2024 - 2025'
   );
+  // Dynamic treasurer name (determined from student role 'Thủ quỹ' or typed from keyboard)
+  const [treasurerNameInput, setTreasurerNameInput] = useState<string>(
+    roleTreasurerStudent?.fullName ||
+      (selectedClassObj?.officers?.treasurerName &&
+      selectedClassObj.officers.treasurerName !== 'Chưa chỉ định'
+        ? selectedClassObj.officers.treasurerName
+        : '')
+  );
 
   const [inputCode, setInputCode] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  // Sync default teacher name & academic year when user selects a different class
+  // Sync default teacher name, treasurer name & academic year when user selects a different class
   useEffect(() => {
     const cls = homeroomClasses.find((c) => c.className === selectedClassName);
+    const clsTreasurerSt = students.find(
+      (s) =>
+        (s.className || 'Lớp 10A3') === selectedClassName &&
+        s.role === 'Thủ quỹ'
+    );
     if (cls) {
       setTeacherNameInput(cls.homeroomTeacher || '');
       setAcademicYearInput(cls.academicYear || '2024 - 2025');
+      setTreasurerNameInput(
+        clsTreasurerSt?.fullName ||
+          (cls.officers.treasurerName &&
+          cls.officers.treasurerName !== 'Chưa chỉ định'
+            ? cls.officers.treasurerName
+            : '')
+      );
+    } else if (clsTreasurerSt) {
+      setTreasurerNameInput(clsTreasurerSt.fullName);
     }
-  }, [selectedClassName, homeroomClasses]);
+  }, [selectedClassName, homeroomClasses, students]);
 
   const shortClass = (clsName: string) =>
     clsName.replace(/^Lớp\s*/i, '').trim() || clsName;
@@ -99,6 +133,8 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
         return 'Super Admin (Toàn hệ thống)';
       case 'teacher':
         return `GVCN ${sc}`;
+      case 'treasurer':
+        return `Thủ quỹ ${sc}`;
       case 'class_monitor':
         return `BCS ${sc}`;
       case 'team_leader':
@@ -139,7 +175,7 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
 
   const buildClassAuthResult = (
     cls: HomeroomClass,
-    matchedRole: 'teacher' | 'class_monitor' | 'team_leader',
+    matchedRole: 'teacher' | 'treasurer' | 'class_monitor' | 'team_leader',
     groupNum?: GroupNumber
   ): PendingRoleAuth => {
     const sc = shortClass(cls.className);
@@ -168,13 +204,56 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
         roleKey: 'teacher',
       };
     }
+    if (matchedRole === 'treasurer') {
+      const customTreasurer =
+        treasurerNameInput.trim() ||
+        roleTreasurerStudent?.fullName ||
+        (cls.officers.treasurerName &&
+        cls.officers.treasurerName !== 'Chưa chỉ định'
+          ? cls.officers.treasurerName
+          : `Thủ quỹ ${sc}`);
+
+      const updatedTreasurerCls: HomeroomClass = {
+        ...cls,
+        officers: {
+          ...cls.officers,
+          treasurerName: customTreasurer,
+        },
+      };
+
+      return {
+        role: 'treasurer',
+        name: customTreasurer,
+        title: `Thủ quỹ ${sc}`,
+        assignedClassName: cls.className,
+        matchedClass: updatedTreasurerCls,
+        updatedTreasurerName: customTreasurer,
+        groupAccess: 'all',
+        roleKey: 'treasurer',
+      };
+    }
+    const clsStudents = students.filter(
+      (s) => (s.className || 'Lớp 10A3') === cls.className
+    );
     if (matchedRole === 'class_monitor') {
+      const roleMonitor = clsStudents.find((s) => s.role === 'Lớp trưởng');
+      const validConfiguredMonitor =
+        cls.officers.monitorName &&
+        cls.officers.monitorName !== 'Chưa chỉ định' &&
+        (clsStudents.length === 0 ||
+          clsStudents.some(
+            (s) =>
+              s.fullName.toLowerCase() ===
+              cls.officers.monitorName.trim().toLowerCase()
+          ))
+          ? cls.officers.monitorName
+          : '';
       return {
         role: 'class_monitor',
         name:
-          cls.officers.monitorName && cls.officers.monitorName !== 'Chưa chỉ định'
-            ? cls.officers.monitorName
-            : `Ban cán sự ${sc}`,
+          roleMonitor?.fullName ||
+          validConfiguredMonitor ||
+          `Ban cán sự ${sc}`,
         title: `BCS ${sc}`,
         assignedClassName: cls.className,
         matchedClass: cls,
@@ -183,14 +262,26 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
       };
     }
     const g = groupNum || 1;
+    const roleTeamLeader = clsStudents.find(
+      (s) => s.group === g && s.role === 'Tổ trưởng'
+    );
     const leaderField = `team${g}LeaderName` as keyof HomeroomClass['officers'];
     const leaderName = cls.officers[leaderField];
+    const validConfiguredLeader =
+      leaderName &&
+      leaderName !== 'Chưa chỉ định' &&
+      (clsStudents.length === 0 ||
+        clsStudents.some(
+          (s) => s.fullName.toLowerCase() === leaderName.trim().toLowerCase()
+        ))
+        ? leaderName
+        : '';
     return {
       role: 'team_leader',
       name:
-        leaderName && leaderName !== 'Chưa chỉ định'
-          ? leaderName
-          : `Tổ trưởng Tổ ${g} (${sc})`,
+        roleTeamLeader?.fullName ||
+        validConfiguredLeader ||
+        `Tổ trưởng Tổ ${g} (${sc})`,
       title: `Tổ ${g} • ${sc}`,
       assignedClassName: cls.className,
       matchedClass: cls,
@@ -275,6 +366,12 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
           ? accessCodes
           : targetCls.accessCodes;
 
+      const treasurerCode = (
+        codes.treasurer ||
+        targetCls.accessCodes.treasurer ||
+        'TQ_2025'
+      ).toUpperCase();
+
       if (pendingRole.role === 'teacher') {
         if (
           cleanInput.toUpperCase() === codes.teacher.toUpperCase() ||
@@ -283,6 +380,16 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
         ) {
           setErrorMsg(null);
           onSuccess(buildClassAuthResult(targetCls, 'teacher'));
+          return;
+        }
+      } else if (pendingRole.role === 'treasurer') {
+        if (
+          cleanInput.toUpperCase() === treasurerCode ||
+          cleanInput.toUpperCase() ===
+            (targetCls.accessCodes.treasurer || 'TQ_2025').toUpperCase()
+        ) {
+          setErrorMsg(null);
+          onSuccess(buildClassAuthResult(targetCls, 'treasurer'));
           return;
         }
       } else if (pendingRole.role === 'class_monitor') {
@@ -299,9 +406,10 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
           pendingRole.roleKey.replace('team', '')
         ) as GroupNumber;
         if (
-          cleanInput.toUpperCase() === codes[pendingRole.roleKey].toUpperCase() ||
           cleanInput.toUpperCase() ===
-            targetCls.accessCodes[pendingRole.roleKey].toUpperCase()
+            (codes[pendingRole.roleKey] || '').toUpperCase() ||
+          cleanInput.toUpperCase() ===
+            (targetCls.accessCodes[pendingRole.roleKey] || '').toUpperCase()
         ) {
           setErrorMsg(null);
           onSuccess(buildClassAuthResult(targetCls, 'team_leader', gNum));
@@ -319,6 +427,15 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
         return;
       }
       if (
+        cleanInput.toUpperCase() === treasurerCode ||
+        cleanInput.toUpperCase() ===
+          (targetCls.accessCodes.treasurer || 'TQ_2025').toUpperCase()
+      ) {
+        setErrorMsg(null);
+        onSuccess(buildClassAuthResult(targetCls, 'treasurer'));
+        return;
+      }
+      if (
         cleanInput.toUpperCase() === codes.monitor.toUpperCase() ||
         cleanInput.toUpperCase() === targetCls.accessCodes.monitor.toUpperCase()
       ) {
@@ -329,8 +446,9 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
       for (const g of [1, 2, 3, 4] as GroupNumber[]) {
         const tKey = `team${g}` as keyof AccessCodesConfig;
         if (
-          cleanInput.toUpperCase() === codes[tKey].toUpperCase() ||
-          cleanInput.toUpperCase() === targetCls.accessCodes[tKey].toUpperCase()
+          cleanInput.toUpperCase() === (codes[tKey] || '').toUpperCase() ||
+          cleanInput.toUpperCase() ===
+            (targetCls.accessCodes[tKey] || '').toUpperCase()
         ) {
           setErrorMsg(null);
           onSuccess(buildClassAuthResult(targetCls, 'team_leader', g));
@@ -475,6 +593,67 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
                     className="w-full bg-white border border-slate-300 rounded-lg pl-8 pr-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
                   />
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Dynamic Treasurer Name (Determined from student role 'Thủ quỹ' or typed from keyboard) */}
+          {pendingRole.role === 'treasurer' && (
+            <div className="p-3 rounded-xl bg-teal-50/60 border border-teal-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block font-bold text-slate-800">
+                  Tên Thủ quỹ lớp (Theo chức vụ / Nhập từ bàn phím):
+                </label>
+                {roleTreasurerStudent && (
+                  <button
+                    type="button"
+                    onClick={() => setTreasurerNameInput(roleTreasurerStudent.fullName)}
+                    className="px-2 py-0.5 rounded-md bg-teal-100 hover:bg-teal-200 text-teal-900 font-bold text-[10px] transition-colors"
+                    title="Lấy tự động từ học sinh giữ chức vụ Thủ quỹ trong danh sách lớp"
+                  >
+                    Chức vụ Thủ quỹ: {roleTreasurerStudent.fullName}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="relative">
+                  <User className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="text"
+                    value={treasurerNameInput}
+                    onChange={(e) => setTreasurerNameInput(e.target.value)}
+                    placeholder="Nhập họ tên Thủ quỹ từ bàn phím..."
+                    className="w-full bg-white border border-slate-300 rounded-lg pl-8 pr-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                  />
+                </div>
+
+                {selectedClassStudents.length > 0 && (
+                  <select
+                    aria-label="Chọn học sinh làm Thủ quỹ"
+                    value={
+                      selectedClassStudents.some(
+                        (s) => s.fullName === treasurerNameInput
+                      )
+                        ? treasurerNameInput
+                        : ''
+                    }
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setTreasurerNameInput(e.target.value);
+                      }
+                    }}
+                    className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                  >
+                    <option value="">-- Chọn từ DS học sinh ({selectedClassName}) --</option>
+                    {selectedClassStudents.map((st) => (
+                      <option key={st.id} value={st.fullName}>
+                        {st.fullName} (Tổ {st.group}
+                        {st.role !== 'Học sinh' ? ` • ${st.role}` : ''})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
           )}

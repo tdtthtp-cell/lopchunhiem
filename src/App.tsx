@@ -14,14 +14,18 @@ import {
   DelegatedUser,
   ScheduledActivity,
   HomeroomClass,
+  FinanceTransaction,
 } from './types';
 import {
   loadStoredData,
   saveToStorage,
+  reconcileHomeroomClassesWithStudents,
+  reconcileFinanceTransactionsWithStudents,
   DEFAULT_ACCESS_CODES,
   DEFAULT_DELEGATED_USERS,
   DEFAULT_SCHEDULED_ACTIVITIES,
   DEFAULT_HOMEROOM_CLASSES,
+  DEFAULT_FINANCE_TRANSACTIONS,
 } from './utils/storage';
 import {
   calculateStudentWeeklyScores,
@@ -40,6 +44,7 @@ import {
   subscribeToDelegatedUsers,
   subscribeToScheduledActivities,
   subscribeToHomeroomClasses,
+  subscribeToFinanceTransactions,
   cloudSaveStudent,
   cloudDeleteStudent,
   cloudBatchDeleteStudents,
@@ -60,6 +65,9 @@ import {
   cloudBatchDeleteScheduledActivities,
   cloudSaveHomeroomClass,
   cloudDeleteHomeroomClass,
+  cloudSaveFinanceTransaction,
+  cloudDeleteFinanceTransaction,
+  cloudBatchDeleteFinanceTransactions,
 } from './services/cloudSync';
 import { auth, onAuthStateChanged, SUPER_ADMIN_EMAIL } from './firebase';
 import { HeaderNav } from './components/HeaderNav';
@@ -76,6 +84,7 @@ import { AccessCodeAuthModal, PendingRoleAuth } from './components/AccessCodeAut
 import { ManageAccessCodesModal } from './components/ManageAccessCodesModal';
 import { ActivityScheduleManager } from './components/ActivityScheduleManager';
 import { SuperAdminMultiClassModal } from './components/SuperAdminMultiClassModal';
+import { ClassFinanceManager } from './components/ClassFinanceManager';
 
 export default function App() {
   // Load initial data from localStorage for instant boot
@@ -95,6 +104,9 @@ export default function App() {
   );
   const [homeroomClasses, setHomeroomClasses] = useState<HomeroomClass[]>(
     initial.homeroomClasses || DEFAULT_HOMEROOM_CLASSES
+  );
+  const [financeTransactions, setFinanceTransactions] = useState<FinanceTransaction[]>(
+    initial.financeTransactions || DEFAULT_FINANCE_TRANSACTIONS
   );
 
   // App navigation and current role: Mặc định mở ứng dụng là khoá phân quyền
@@ -142,8 +154,20 @@ export default function App() {
     // Setup real-time listeners for all collections
     const unsubStudents = subscribeToStudents((cloudStudents) => {
       if (cloudStudents && cloudStudents.length > 0) {
-        setStudents(cloudStudents);
-        saveToStorage('STUDENTS', cloudStudents);
+        const has10A3Treasurer = cloudStudents.some(
+          (s) => (s.className || 'Lớp 10A3') === 'Lớp 10A3' && s.role === 'Thủ quỹ'
+        );
+        let normalized = cloudStudents;
+        if (!has10A3Treasurer) {
+          const hs04 = cloudStudents.find((s) => s.id === 'hs_04' && s.role === 'Học sinh');
+          if (hs04) {
+            const updatedHs04: Student = { ...hs04, role: 'Thủ quỹ' };
+            normalized = cloudStudents.map((s) => (s.id === 'hs_04' ? updatedHs04 : s));
+            cloudSaveStudent(updatedHs04).catch(console.error);
+          }
+        }
+        setStudents(normalized);
+        saveToStorage('STUDENTS', normalized);
       }
     });
 
@@ -211,6 +235,20 @@ export default function App() {
       }
     });
 
+    const unsubFinance = subscribeToFinanceTransactions((cloudFinance) => {
+      if (cloudFinance) {
+        const { transactions: reconciled, changedTransactions } =
+          reconcileFinanceTransactionsWithStudents(cloudFinance);
+        setFinanceTransactions(reconciled);
+        saveToStorage('FINANCE_TRANSACTIONS', reconciled);
+        if (changedTransactions.length > 0) {
+          changedTransactions.forEach((tx) => {
+            cloudSaveFinanceTransaction(tx).catch(console.error);
+          });
+        }
+      }
+    });
+
     return () => {
       unsubAuth();
       unsubStudents();
@@ -224,8 +262,25 @@ export default function App() {
       unsubDelegated();
       unsubScheduled();
       unsubHomeroomClasses();
+      unsubFinance();
     };
   }, []);
+
+  // Reconcile Ban cán sự / Tổ trưởng / Thủ quỹ in homeroomClasses with actual students of each class
+  useEffect(() => {
+    if (homeroomClasses.length === 0 || students.length === 0) return;
+    const { classes: reconciled, changedClasses } = reconcileHomeroomClassesWithStudents(
+      homeroomClasses,
+      students
+    );
+    if (changedClasses.length > 0) {
+      setHomeroomClasses(reconciled);
+      saveToStorage('HOMEROOM_CLASSES', reconciled);
+      changedClasses.forEach((cls) => {
+        cloudSaveHomeroomClass(cls).catch(console.error);
+      });
+    }
+  }, [students, homeroomClasses]);
 
   // Students belonging to the currently active homeroom class (legacy records default to 'Lớp 10A3')
   const currentClassStudents = useMemo(() => {
@@ -287,6 +342,26 @@ export default function App() {
         assignedClassName: config.className,
         roleKey: 'teacher',
       });
+    } else if (roleValue === 'treasurer') {
+      const currentCls = homeroomClasses.find(
+        (c) => c.className === config.className
+      );
+      const roleStudent = currentClassStudents.find(
+        (s) => s.role === 'Thủ quỹ'
+      );
+      setPendingAuth({
+        role: 'treasurer',
+        groupAccess: 'all',
+        name:
+          roleStudent?.fullName ||
+          (currentCls?.officers?.treasurerName &&
+          currentCls.officers.treasurerName !== 'Chưa chỉ định'
+            ? currentCls.officers.treasurerName
+            : `Thủ quỹ ${shortCls}`),
+        title: `Thủ quỹ ${shortCls}`,
+        assignedClassName: config.className,
+        roleKey: 'treasurer',
+      });
     } else if (roleValue.startsWith('team_leader_')) {
       const g = Number(roleValue.replace('team_leader_', '')) as GroupNumber;
       const key = `team${g}` as keyof AccessCodesConfig;
@@ -334,13 +409,26 @@ export default function App() {
 
   const handleAuthSuccess = (roleAuth: PendingRoleAuth) => {
     // If the authenticated role belongs to a specific homeroom class, switch workspace to that class
-    // and persist any updated teacher name / academic year for the new school year
+    // and persist any updated teacher name / academic year / treasurer name
     if (roleAuth.matchedClass) {
       if (
         roleAuth.updatedTeacherName ||
-        roleAuth.updatedAcademicYear
+        roleAuth.updatedAcademicYear ||
+        roleAuth.updatedTreasurerName
       ) {
         handleSaveHomeroomClass(roleAuth.matchedClass);
+      }
+      if (roleAuth.updatedTreasurerName) {
+        const targetClass = roleAuth.matchedClass.className;
+        const matchedSt = students.find(
+          (s) =>
+            (s.className || 'Lớp 10A3') === targetClass &&
+            s.fullName.toLowerCase() ===
+              roleAuth.updatedTreasurerName!.trim().toLowerCase()
+        );
+        if (matchedSt && matchedSt.role !== 'Thủ quỹ') {
+          handleUpdateStudent({ ...matchedSt, role: 'Thủ quỹ' });
+        }
       }
       handleSwitchHomeroomClass(roleAuth.matchedClass);
     }
@@ -467,6 +555,39 @@ export default function App() {
     cloudBatchDeleteScheduledActivities(activityIds).catch(console.error);
   };
 
+  // Finance Transactions handlers (Treasurer / GVCN)
+  const handleSaveFinanceTransaction = (tx: FinanceTransaction) => {
+    setFinanceTransactions((prev) => {
+      const exists = prev.some((item) => item.id === tx.id);
+      const updated = exists
+        ? prev.map((item) => (item.id === tx.id ? tx : item))
+        : [tx, ...prev];
+      saveToStorage('FINANCE_TRANSACTIONS', updated);
+      return updated;
+    });
+    cloudSaveFinanceTransaction(tx).catch(console.error);
+  };
+
+  const handleDeleteFinanceTransaction = (txId: string) => {
+    setFinanceTransactions((prev) => {
+      const updated = prev.filter((item) => item.id !== txId);
+      saveToStorage('FINANCE_TRANSACTIONS', updated);
+      return updated;
+    });
+    cloudDeleteFinanceTransaction(txId).catch(console.error);
+  };
+
+  const handleBatchDeleteFinanceTransactions = (txIds: string[]) => {
+    if (txIds.length === 0) return;
+    const idSet = new Set(txIds);
+    setFinanceTransactions((prev) => {
+      const updated = prev.filter((item) => !idSet.has(item.id));
+      saveToStorage('FINANCE_TRANSACTIONS', updated);
+      return updated;
+    });
+    cloudBatchDeleteFinanceTransactions(txIds).catch(console.error);
+  };
+
   // Handlers for Logs (Synced to Cloud)
   const handleAddLog = (newLogData: Omit<DailyLogEntry, 'id' | 'createdAt'>) => {
     const newEntry: DailyLogEntry = {
@@ -536,11 +657,82 @@ export default function App() {
     cloudSaveManualAdjustment(newAdj);
   };
 
+  // Helper: Sync Treasurer Name into homeroomClasses when a student is assigned 'Thủ quỹ' role or typed from keyboard
+  const syncClassTreasurerName = (targetClassName: string, treasurerFullName: string) => {
+    const cleanName = treasurerFullName.trim();
+    if (!cleanName) return;
+    setHomeroomClasses((prev) => {
+      const target = prev.find((c) => c.className === targetClassName);
+      if (!target) return prev;
+      const updatedCls: HomeroomClass = {
+        ...target,
+        officers: {
+          ...target.officers,
+          treasurerName: cleanName,
+        },
+      };
+      cloudSaveHomeroomClass(updatedCls).catch(console.error);
+      const next = prev.map((c) => (c.id === updatedCls.id ? updatedCls : c));
+      saveToStorage('HOMEROOM_CLASSES', next);
+      return next;
+    });
+  };
+
+  // Helper: Sync Monitor Name into homeroomClasses when a student is assigned 'Lớp trưởng' role
+  const syncClassMonitorName = (targetClassName: string, monitorFullName: string) => {
+    const cleanName = monitorFullName.trim();
+    if (!cleanName) return;
+    setHomeroomClasses((prev) => {
+      const target = prev.find((c) => c.className === targetClassName);
+      if (!target) return prev;
+      const updatedCls: HomeroomClass = {
+        ...target,
+        officers: {
+          ...target.officers,
+          monitorName: cleanName,
+        },
+      };
+      cloudSaveHomeroomClass(updatedCls).catch(console.error);
+      const next = prev.map((c) => (c.id === updatedCls.id ? updatedCls : c));
+      saveToStorage('HOMEROOM_CLASSES', next);
+      return next;
+    });
+  };
+
+  const handleUpdateTreasurerName = (newName: string, studentId?: string) => {
+    const cleanName = newName.trim();
+    if (!cleanName) return;
+    const activeCls = config.className || 'Lớp 10A3';
+
+    // 1. Update officers.treasurerName in HomeroomClass
+    syncClassTreasurerName(activeCls, cleanName);
+
+    // 2. If currently logged in as Treasurer, also update currentUser.name
+    if (currentUser.role === 'treasurer') {
+      setCurrentUser((prev) => ({ ...prev, name: cleanName }));
+    }
+
+    // 3. If a student was selected or matches the typed name, sync their Student.role to 'Thủ quỹ'
+    const matchedStudent = studentId
+      ? students.find((s) => s.id === studentId)
+      : currentClassStudents.find(
+          (s) => s.fullName.toLowerCase() === cleanName.toLowerCase()
+        );
+
+    if (matchedStudent && matchedStudent.role !== 'Thủ quỹ') {
+      handleUpdateStudent({
+        ...matchedStudent,
+        role: 'Thủ quỹ',
+      });
+    }
+  };
+
   // Handlers for Students (Synced to Cloud & Scoped by Class)
   const handleAddStudent = (data: Omit<Student, 'id'>) => {
+    const targetCls = data.className || config.className;
     const newStudent: Student = {
       ...data,
-      className: data.className || config.className,
+      className: targetCls,
       id: `hs_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
     };
     setStudents((prev) => {
@@ -549,6 +741,12 @@ export default function App() {
       return updated;
     });
     cloudSaveStudent(newStudent);
+    if (newStudent.role === 'Thủ quỹ') {
+      syncClassTreasurerName(targetCls, newStudent.fullName);
+    }
+    if (newStudent.role === 'Lớp trưởng') {
+      syncClassMonitorName(targetCls, newStudent.fullName);
+    }
   };
 
   const handleBatchAddStudents = (
@@ -569,12 +767,27 @@ export default function App() {
       return updated;
     });
     cloudBatchSaveStudents(createdList);
+    const newTreasurer = createdList.find((s) => s.role === 'Thủ quỹ');
+    if (newTreasurer) {
+      syncClassTreasurerName(
+        newTreasurer.className || targetClassName || config.className,
+        newTreasurer.fullName
+      );
+    }
+    const newMonitor = createdList.find((s) => s.role === 'Lớp trưởng');
+    if (newMonitor) {
+      syncClassMonitorName(
+        newMonitor.className || targetClassName || config.className,
+        newMonitor.fullName
+      );
+    }
   };
 
   const handleUpdateStudent = (updated: Student) => {
+    const targetCls = updated.className || config.className;
     const normalized: Student = {
       ...updated,
-      className: updated.className || config.className,
+      className: targetCls,
     };
     setStudents((prev) => {
       const next = prev.map((s) => (s.id === normalized.id ? normalized : s));
@@ -582,6 +795,12 @@ export default function App() {
       return next;
     });
     cloudSaveStudent(normalized);
+    if (normalized.role === 'Thủ quỹ') {
+      syncClassTreasurerName(targetCls, normalized.fullName);
+    }
+    if (normalized.role === 'Lớp trưởng') {
+      syncClassMonitorName(targetCls, normalized.fullName);
+    }
   };
 
   const handleBatchUpdateStudents = (updatedList: Student[]) => {
@@ -593,6 +812,20 @@ export default function App() {
       return next;
     });
     cloudBatchSaveStudents(updatedList);
+    const updatedTreasurer = updatedList.find((s) => s.role === 'Thủ quỹ');
+    if (updatedTreasurer) {
+      syncClassTreasurerName(
+        updatedTreasurer.className || config.className,
+        updatedTreasurer.fullName
+      );
+    }
+    const updatedMonitor = updatedList.find((s) => s.role === 'Lớp trưởng');
+    if (updatedMonitor) {
+      syncClassMonitorName(
+        updatedMonitor.className || config.className,
+        updatedMonitor.fullName
+      );
+    }
   };
 
   const handleDeleteStudent = (id: string) => {
@@ -860,6 +1093,23 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'finance' && (
+          <ClassFinanceManager
+            transactions={financeTransactions}
+            students={currentClassStudents}
+            config={config}
+            currentUser={currentUser}
+            currentHomeroomClass={homeroomClasses.find(
+              (c) => c.className === config.className
+            )}
+            onSaveTransaction={handleSaveFinanceTransaction}
+            onDeleteTransaction={handleDeleteFinanceTransaction}
+            onBatchDeleteTransactions={handleBatchDeleteFinanceTransactions}
+            onRequestRoleChange={handleRequestRoleChange}
+            onUpdateTreasurerName={handleUpdateTreasurerName}
+          />
+        )}
+
         {activeTab === 'notifications' && (
           <ParentNotificationModal
             scores={weeklyScores}
@@ -897,6 +1147,7 @@ export default function App() {
           currentClassName={config.className}
           homeroomClasses={homeroomClasses}
           delegatedUsers={delegatedUsers}
+          students={students}
           onSuccess={handleAuthSuccess}
           onCancel={() => setPendingAuth(null)}
         />

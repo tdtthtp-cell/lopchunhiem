@@ -65,5 +65,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isValidId(classId);
     }
+
+    // Finance transactions (Treasurer thu/chi)
+    match /finance_transactions/{txId} {
+      allow read: if true;
+      allow write: if isValidId(txId);
+    }
   }
 }

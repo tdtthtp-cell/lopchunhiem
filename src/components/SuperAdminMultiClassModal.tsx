@@ -174,6 +174,7 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
         viceAcademicName: 'Chưa chỉ định',
         viceLaborName: 'Chưa chỉ định',
         redFlagName: 'Chưa chỉ định',
+        treasurerName: 'Chưa chỉ định',
         team1LeaderName: 'Chưa chỉ định',
         team2LeaderName: 'Chưa chỉ định',
         team3LeaderName: 'Chưa chỉ định',
@@ -184,10 +185,12 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
             ...existing.accessCodes,
             teacher: formTeacherCode.trim().toUpperCase(),
             monitor: formMonitorCode.trim().toUpperCase(),
+            treasurer: existing.accessCodes.treasurer || `TQ_${cleanCodePrefix}`,
           }
         : {
             teacher: formTeacherCode.trim().toUpperCase() || `CN_${cleanCodePrefix}`,
             monitor: formMonitorCode.trim().toUpperCase() || `LT_${cleanCodePrefix}`,
+            treasurer: `TQ_${cleanCodePrefix}`,
             team1: `TO1_${cleanCodePrefix}`,
             team2: `TO2_${cleanCodePrefix}`,
             team3: `TO3_${cleanCodePrefix}`,
@@ -257,6 +260,7 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
       accessCodes: {
         ...cls.accessCodes,
         monitor: `LT${suffix}`,
+        treasurer: `TQ_${suffix}`,
         team1: `TO1_${suffix}`,
         team2: `TO2_${suffix}`,
         team3: `TO3_${suffix}`,
@@ -264,17 +268,18 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
       },
     };
     onSaveHomeroomClass(updated);
-    showFeedback(`Đã cấp mới toàn bộ mã khóa Ban cán sự & 4 Tổ trưởng của ${cls.className}!`);
+    showFeedback(`Đã cấp mới toàn bộ mã khóa Ban cán sự, Thủ quỹ & 4 Tổ trưởng của ${cls.className}!`);
   };
 
   const buildHandoverMessage = (cls: HomeroomClass) => {
     return `👑 [BÀN GIAO PHÂN QUYỀN QUẢN LÝ THI ĐUA — ${cls.className.toUpperCase()}]
 🏫 Trường: ${cls.schoolName} (${cls.academicYear})
-👨‍🏫 GVCN phụ trách: ${cls.homeroomTeacher} (${cls.teacherEmail})
+👨‍🏫 GVCN phụ trách: ${cls.homeroomTeacher}
 🔑 Mã khóa GVCN: ${cls.accessCodes.teacher}
 
-📋 PHÂN QUYỀN BAN CÁN SỰ LỚP & 4 TỔ TRƯỞNG:
+📋 PHÂN QUYỀN BAN CÁN SỰ, THỦ QUỸ & 4 TỔ TRƯỞNG:
 • Lớp trưởng: ${cls.officers.monitorName} — Mã đăng nhập: ${cls.accessCodes.monitor}
+• Thủ quỹ lớp (Quản lý thu/chi): ${cls.officers.treasurerName || 'Chưa chỉ định'} — Mã đăng nhập: ${cls.accessCodes.treasurer || 'TQ_2025'}
 • Lớp phó học tập: ${cls.officers.viceAcademicName} — Mã đăng nhập: ${cls.accessCodes.monitor}
 • Lớp phó lao động: ${cls.officers.viceLaborName} — Mã đăng nhập: ${cls.accessCodes.monitor}
 • Đội trưởng Cờ đỏ: ${cls.officers.redFlagName} — Mã đăng nhập: ${cls.accessCodes.monitor}
@@ -283,7 +288,7 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
 • Tổ trưởng Tổ 3: ${cls.officers.team3LeaderName} — Mã đăng nhập: ${cls.accessCodes.team3}
 • Tổ trưởng Tổ 4: ${cls.officers.team4LeaderName} — Mã đăng nhập: ${cls.accessCodes.team4}
 
-📌 Hướng dẫn: Ban cán sự và Tổ trưởng chọn đúng vai trò trên thanh công cụ và nhập Mã đăng nhập để ghi sổ sinh hoạt lớp, phân công trực nhật và gửi nhắc việc.`;
+📌 Hướng dẫn: Các cán bộ lớp chọn đúng vai trò và lớp trên nút Quyền để đăng nhập.`;
   };
 
   const filteredClasses = visibleClasses.filter((cls) => {
@@ -708,26 +713,44 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <span className="text-[10px] text-slate-400 block">Mã khóa Ban Cán Sự:</span>
-                      <input
-                        type="text"
-                        value={selectedClass.accessCodes.monitor}
-                        onChange={(e) =>
-                          handleUpdateSelectedClassCode('monitor', e.target.value)
-                        }
-                        className="w-28 text-center font-mono font-black text-indigo-700 bg-indigo-50 border border-indigo-300 rounded-lg px-2 py-1 text-xs"
-                      />
+                    <div className="flex items-center gap-2">
+                      <div className="text-right">
+                        <span className="text-[10px] text-slate-400 block">Mã Ban Cán Sự:</span>
+                        <input
+                          type="text"
+                          value={selectedClass.accessCodes.monitor}
+                          onChange={(e) =>
+                            handleUpdateSelectedClassCode('monitor', e.target.value)
+                          }
+                          className="w-24 text-center font-mono font-black text-indigo-700 bg-indigo-50 border border-indigo-300 rounded-lg px-2 py-1 text-xs"
+                        />
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] text-slate-400 block">Mã Thủ Quỹ:</span>
+                        <input
+                          type="text"
+                          value={selectedClass.accessCodes.treasurer || 'TQ_2025'}
+                          onChange={(e) =>
+                            handleUpdateSelectedClassCode('treasurer', e.target.value)
+                          }
+                          className="w-24 text-center font-mono font-black text-teal-700 bg-teal-50 border border-teal-300 rounded-lg px-2 py-1 text-xs"
+                        />
+                      </div>
                     </div>
                   </div>
 
-                  {/* 4 Key Class Officers */}
+                  {/* 5 Key Class Officers including Thủ quỹ */}
                   {(
                     [
                       {
                         field: 'monitorName',
                         label: 'Lớp trưởng (Quản lý chung 4 tổ)',
                         roleTitle: 'Lớp trưởng',
+                      },
+                      {
+                        field: 'treasurerName',
+                        label: 'Thủ quỹ lớp (Quản lý thu/chi & báo cáo tài chính quỹ lớp)',
+                        roleTitle: 'Thủ quỹ',
                       },
                       {
                         field: 'viceAcademicName',
@@ -737,67 +760,136 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
                       {
                         field: 'viceLaborName',
                         label: 'Lớp phó Lao động (Phụ trách trực nhật & vệ sinh)',
-                        roleTitle: 'Cán sự vệ sinh',
+                        roleTitle: 'Lớp phó lao động',
                       },
                       {
                         field: 'redFlagName',
                         label: 'Đội trưởng Cờ đỏ (Kiểm tra chuyên cần & tác phong)',
-                        roleTitle: 'Lớp trưởng',
+                        roleTitle: 'Cán sự cờ đỏ',
                       },
                     ] as const
                   ).map((item) => {
                     const selectedClassStudents = (allStudents || students).filter(
                       (s) => (s.className || 'Lớp 10A3') === selectedClass.className
                     );
+                    const roleHolderStudent = selectedClassStudents.find(
+                      (s) => s.role === item.roleTitle
+                    );
+                    const currentVal =
+                      selectedClass.officers[item.field] &&
+                      selectedClass.officers[item.field] !== 'Chưa chỉ định'
+                        ? selectedClass.officers[item.field]
+                        : roleHolderStudent?.fullName || '';
+
                     return (
                       <div
                         key={item.field}
-                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2"
                       >
-                        <div>
-                          <span className="font-bold text-slate-800 block">{item.label}</span>
-                          <span className="text-[11px] text-indigo-600 font-semibold">
-                            Đương nhiệm: {selectedClass.officers[item.field] || 'Chưa chỉ định'}
-                          </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-800 block">{item.label}</span>
+                            <span className="text-[11px] text-indigo-600 font-semibold">
+                              Đương nhiệm:{' '}
+                              {currentVal || 'Chưa chỉ định'}
+                              {roleHolderStudent &&
+                              roleHolderStudent.fullName === currentVal
+                                ? ' (Theo chức vụ)'
+                                : ''}
+                            </span>
+                          </div>
+
+                          {roleHolderStudent &&
+                            roleHolderStudent.fullName !==
+                              selectedClass.officers[item.field] && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateSelectedClassOfficer(
+                                    item.field,
+                                    roleHolderStudent.fullName,
+                                    roleHolderStudent.id,
+                                    item.roleTitle
+                                  )
+                                }
+                                className="px-2 py-0.5 rounded-md bg-teal-100 hover:bg-teal-200 text-teal-900 font-bold text-[10px] transition-colors"
+                              >
+                                Lấy từ chức vụ {item.roleTitle}: {roleHolderStudent.fullName}
+                              </button>
+                            )}
                         </div>
 
-                        {selectedClassStudents.length > 0 ? (
-                          <select
-                            aria-label={item.label}
-                            value={selectedClass.officers[item.field]}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {/* Cách 1: Nhập trực tiếp tên từ bàn phím */}
+                          <input
+                            type="text"
+                            aria-label={`Nhập tên ${item.roleTitle} từ bàn phím`}
+                            value={
+                              selectedClass.officers[item.field] === 'Chưa chỉ định'
+                                ? ''
+                                : selectedClass.officers[item.field] || ''
+                            }
                             onChange={(e) => {
-                              const st = selectedClassStudents.find(
-                                (s) => s.fullName === e.target.value
+                              const val = e.target.value;
+                              const matchedSt = selectedClassStudents.find(
+                                (s) =>
+                                  s.fullName.toLowerCase() ===
+                                  val.trim().toLowerCase()
                               );
                               handleUpdateSelectedClassOfficer(
                                 item.field,
-                                e.target.value,
-                                st?.id,
+                                val,
+                                matchedSt?.id,
                                 item.roleTitle
                               );
                             }}
-                            className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 min-w-[200px]"
-                          >
-                            <option value={selectedClass.officers[item.field]}>
-                              {selectedClass.officers[item.field]}
-                            </option>
-                            {selectedClassStudents.map((st) => (
-                              <option key={st.id} value={st.fullName}>
-                                {st.fullName} (Tổ {st.group} - {st.code})
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            type="text"
-                            value={selectedClass.officers[item.field]}
-                            onChange={(e) =>
-                              handleUpdateSelectedClassOfficer(item.field, e.target.value)
-                            }
-                            placeholder="Nhập họ tên học sinh..."
-                            className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 min-w-[200px]"
+                            placeholder={`Nhập tên ${item.roleTitle} từ bàn phím...`}
+                            className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold text-slate-900 w-full focus:outline-none focus:ring-1 focus:ring-indigo-500"
                           />
-                        )}
+
+                          {/* Cách 2: Chọn học sinh từ danh sách / chức vụ */}
+                          {selectedClassStudents.length > 0 && (
+                            <select
+                              aria-label={`Chọn học sinh cho ${item.label}`}
+                              value={
+                                selectedClassStudents.some(
+                                  (s) =>
+                                    s.fullName === selectedClass.officers[item.field]
+                                )
+                                  ? selectedClass.officers[item.field] || ''
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                if (!e.target.value) return;
+                                const st = selectedClassStudents.find(
+                                  (s) => s.fullName === e.target.value
+                                );
+                                handleUpdateSelectedClassOfficer(
+                                  item.field,
+                                  e.target.value,
+                                  st?.id,
+                                  item.roleTitle
+                                );
+                              }}
+                              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-semibold text-slate-800 w-full focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            >
+                              <option value="">
+                                -- Chọn từ DS học sinh ({selectedClassStudents.length} HS) --
+                              </option>
+                              {selectedClassStudents.map((st) => (
+                                <option key={st.id} value={st.fullName}>
+                                  {st.fullName} (Tổ {st.group}
+                                  {st.role === item.roleTitle
+                                    ? ` • [${st.role}]`
+                                    : st.role !== 'Học sinh'
+                                    ? ` • ${st.role}`
+                                    : ''}
+                                  )
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

@@ -20,6 +20,7 @@ import {
   ChevronDown,
   UserCheck,
   Check,
+  Wallet,
 } from 'lucide-react';
 import {
   ClassConfig,
@@ -111,6 +112,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
         return 'Super Admin';
       case 'teacher':
         return `GVCN ${activeShortClass}`;
+      case 'treasurer':
+        return `Thủ quỹ ${activeShortClass}`;
       case 'class_monitor':
         return `BCS ${activeShortClass}`;
       case 'team_leader':
@@ -127,6 +130,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
       ? 'super_admin'
       : currentUser.role === 'teacher'
       ? 'teacher'
+      : currentUser.role === 'treasurer'
+      ? 'treasurer'
       : currentUser.role === 'team_leader'
       ? `team_leader_${currentUser.groupAccess}`
       : currentUser.role === 'class_monitor'
@@ -241,6 +246,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                     ? 'bg-slate-900 text-amber-300 border-slate-800 hover:bg-slate-800'
                     : currentUser.role === 'teacher'
                     ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
+                    : currentUser.role === 'treasurer'
+                    ? 'bg-teal-600 text-white border-teal-600 hover:bg-teal-700'
                     : currentUser.role === 'class_monitor' ||
                       currentUser.role === 'team_leader'
                     ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
@@ -471,6 +478,28 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
 
                       <button
                         type="button"
+                        onClick={() => handleSelectRole('treasurer')}
+                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg font-bold border text-left transition-colors ${
+                          currentRoleValue === 'treasurer'
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1 truncate">
+                          <Wallet className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {currentRoleValue === 'treasurer'
+                              ? `Thủ quỹ ${activeShortClass}`
+                              : 'Thủ quỹ (Chọn lớp)'}
+                          </span>
+                        </span>
+                        {currentRoleValue === 'treasurer' && (
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => handleSelectRole('class_monitor')}
                         className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg font-bold border text-left transition-colors ${
                           currentRoleValue === 'class_monitor'
@@ -491,7 +520,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSelectRole('delegated_prompt')}
-                        className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg font-bold border text-left transition-colors ${
+                        className={`col-span-2 flex items-center justify-between px-2.5 py-1.5 rounded-lg font-bold border text-left transition-colors ${
                           currentUser.role === 'delegated'
                             ? 'bg-purple-600 text-white border-purple-600'
                             : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
@@ -499,7 +528,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                       >
                         <span className="flex items-center gap-1 truncate">
                           <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                          <span>Admin / Uỷ quyền</span>
+                          <span>Admin / Người được GVCN uỷ quyền</span>
                         </span>
                         {currentUser.role === 'delegated' && (
                           <Check className="w-3.5 h-3.5 shrink-0" />
@@ -627,6 +656,19 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           >
             <Users className="w-3.5 h-3.5" />
             Học sinh ({studentCount})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab('finance')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap transition-colors ${
+              activeTab === 'finance'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            Báo cáo tài chính
           </button>
 
           {canSeeNotificationsTab && (

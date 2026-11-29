@@ -1,6 +1,13 @@
 export type GroupNumber = 1 | 2 | 3 | 4;
 
-export type StudentRole = 'Học sinh' | 'Tổ trưởng' | 'Lớp trưởng' | 'Lớp phó học tập' | 'Lớp phó lao động' | 'Cán sự cờ đỏ';
+export type StudentRole =
+  | 'Học sinh'
+  | 'Tổ trưởng'
+  | 'Lớp trưởng'
+  | 'Lớp phó học tập'
+  | 'Lớp phó lao động'
+  | 'Cán sự cờ đỏ'
+  | 'Thủ quỹ';
 
 export interface Student {
   id: string;
@@ -109,6 +116,7 @@ export interface GroupPeriodSummary extends GroupWeeklySummary {
 export type UserRole =
   | 'super_admin'
   | 'teacher'
+  | 'treasurer'
   | 'team_leader'
   | 'class_monitor'
   | 'student'
@@ -172,12 +180,13 @@ export interface NotificationRecord {
 }
 
 export interface AccessCodesConfig {
-  teacher: string; // Mã GVCN
-  team1: string;   // Mã Tổ trưởng Tổ 1
-  team2: string;   // Mã Tổ trưởng Tổ 2
-  team3: string;   // Mã Tổ trưởng Tổ 3
-  team4: string;   // Mã Tổ trưởng Tổ 4
-  monitor: string; // Mã Ban cán sự lớp
+  teacher: string;    // Mã GVCN
+  team1: string;      // Mã Tổ trưởng Tổ 1
+  team2: string;      // Mã Tổ trưởng Tổ 2
+  team3: string;      // Mã Tổ trưởng Tổ 3
+  team4: string;      // Mã Tổ trưởng Tổ 4
+  monitor: string;    // Mã Ban cán sự lớp
+  treasurer?: string; // Mã Thủ quỹ lớp
 }
 
 export type ScheduleFrequency = 'daily' | 'weekly' | 'monthly';
@@ -220,6 +229,7 @@ export interface ClassOfficersAssignment {
   viceAcademicName: string;  // Lớp phó học tập
   viceLaborName: string;     // Lớp phó lao động
   redFlagName: string;       // Cán sự cờ đỏ
+  treasurerName?: string;    // Thủ quỹ lớp
   team1LeaderName: string;   // Tổ trưởng Tổ 1
   team2LeaderName: string;   // Tổ trưởng Tổ 2
   team3LeaderName: string;   // Tổ trưởng Tổ 3
@@ -241,4 +251,41 @@ export interface HomeroomClass {
   isActive: boolean;
   createdAt: string;
 }
+
+export type FinanceTransactionType = 'income' | 'expense';
+
+export type FinanceCategory =
+  | 'Initial_Fund'
+  | 'Parent_Support'
+  | 'Award_Bonus'
+  | 'Scrap_Plan'
+  | 'Photocopy_Study'
+  | 'Class_Cleaning'
+  | 'Reward_Students'
+  | 'Class_Event'
+  | 'Visit_Support'
+  | 'Other';
+
+export interface FinanceTransaction {
+  id: string;
+  className: string;
+  type: FinanceTransactionType;
+  amount: number;
+  category: FinanceCategory;
+  title: string;
+  description?: string;
+  date: string;
+  week: number;
+  semester: 1 | 2;
+  payerOrReceiver: string;
+  studentId?: string;
+  group?: GroupNumber | 'all';
+  paymentMethod: 'cash' | 'transfer';
+  voucherCode?: string;
+  recordedBy: string;
+  approvedBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 

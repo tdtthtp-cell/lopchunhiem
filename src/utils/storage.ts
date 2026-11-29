@@ -10,6 +10,7 @@ import {
   DelegatedUser,
   ScheduledActivity,
   HomeroomClass,
+  FinanceTransaction,
 } from '../types';
 import { DEFAULT_CRITERIA_CATEGORIES, DEFAULT_CRITERIA_ITEMS } from '../data/defaultCriteria';
 import { DEFAULT_STUDENTS } from '../data/defaultStudents';
@@ -26,6 +27,7 @@ export const DEFAULT_ACCESS_CODES: AccessCodesConfig = {
   team3: 'TO3_2025',
   team4: 'TO4_2025',
   monitor: 'BCS_2025',
+  treasurer: 'TQ_2025',
 };
 
 export const DEFAULT_DELEGATED_USERS: DelegatedUser[] = [
@@ -297,16 +299,18 @@ export const DEFAULT_HOMEROOM_CLASSES: HomeroomClass[] = [
       team3: 'TO3_2025',
       team4: 'TO4_2025',
       monitor: 'BCS_2025',
+      treasurer: 'TQ_2025',
     },
     officers: {
-      monitorName: 'Nguyễn Minh Khôi',
-      viceAcademicName: 'Trần Ngọc Bảo Trân',
-      viceLaborName: 'Lê Hoàng Nam',
-      redFlagName: 'Phạm Gia Huy',
-      team1LeaderName: 'Đặng Tuấn Kiệt',
-      team2LeaderName: 'Võ Thị Mỹ Duyên',
-      team3LeaderName: 'Bùi Quốc Bảo',
-      team4LeaderName: 'Ngô Thanh Thảo',
+      monitorName: 'Lý Quỳnh Nga',
+      viceAcademicName: 'Trần Thị Mai Anh',
+      viceLaborName: 'Tạ Minh Triết',
+      redFlagName: 'Đỗ Hà My',
+      treasurerName: 'Phạm Ngọc Diệp',
+      team1LeaderName: 'Nguyễn Văn An',
+      team2LeaderName: 'Đặng Tuấn Kiệt',
+      team3LeaderName: 'Hồ Bảo Trâm',
+      team4LeaderName: 'Vũ Quốc Anh',
     },
     studentCount: 36,
     isActive: true,
@@ -328,12 +332,14 @@ export const DEFAULT_HOMEROOM_CLASSES: HomeroomClass[] = [
       team3: 'TO3_10A1',
       team4: 'TO4_10A1',
       monitor: 'BCS_10A1',
+      treasurer: 'TQ_10A1',
     },
     officers: {
       monitorName: 'Lê Quang Vinh',
       viceAcademicName: 'Nguyễn Hà Phương',
       viceLaborName: 'Trần Quốc Khánh',
       redFlagName: 'Hoàng Minh Anh',
+      treasurerName: 'Nguyễn Hà Phương',
       team1LeaderName: 'Phan Thanh Tùng',
       team2LeaderName: 'Vũ Ngọc Mai',
       team3LeaderName: 'Đỗ Hoàng Long',
@@ -359,12 +365,14 @@ export const DEFAULT_HOMEROOM_CLASSES: HomeroomClass[] = [
       team3: 'TO3_11A2',
       team4: 'TO4_11A2',
       monitor: 'BCS_11A2',
+      treasurer: 'TQ_11A2',
     },
     officers: {
       monitorName: 'Phạm Minh Quân',
       viceAcademicName: 'Đinh Ngọc Ánh',
       viceLaborName: 'Nguyễn Tiến Đạt',
       redFlagName: 'Lý Bảo Ngọc',
+      treasurerName: 'Đinh Ngọc Ánh',
       team1LeaderName: 'Trương Gia Bảo',
       team2LeaderName: 'Hồ Thanh Trúc',
       team3LeaderName: 'Châu Minh Hiếu',
@@ -373,6 +381,266 @@ export const DEFAULT_HOMEROOM_CLASSES: HomeroomClass[] = [
     studentCount: 40,
     isActive: true,
     createdAt: '2026-09-05T07:20:00.000Z',
+  },
+];
+
+const LEGACY_FAKE_NAMES = new Set([
+  'Nguyễn Minh Khôi',
+  'Trần Ngọc Bảo Trân',
+  'Lê Hoàng Nam',
+  'Phạm Gia Huy',
+  'Võ Thị Mỹ Duyên',
+  'Bùi Quốc Bảo',
+  'Ngô Thanh Thảo',
+]);
+
+export function reconcileHomeroomClassesWithStudents(
+  classes: HomeroomClass[],
+  allStudents: Student[]
+): { classes: HomeroomClass[]; changedClasses: HomeroomClass[] } {
+  const changedClasses: HomeroomClass[] = [];
+
+  const nextClasses = classes.map((cls) => {
+    const classStudents = allStudents.filter(
+      (s) => (s.className || 'Lớp 10A3') === cls.className
+    );
+    if (classStudents.length === 0) return cls;
+
+    const isStudentInClass = (name?: string) =>
+      Boolean(
+        name &&
+          name !== 'Chưa chỉ định' &&
+          classStudents.some(
+            (s) => s.fullName.toLowerCase() === name.trim().toLowerCase()
+          )
+      );
+
+    const roleMonitor = classStudents.find((s) => s.role === 'Lớp trưởng');
+    const roleViceAcademic = classStudents.find((s) => s.role === 'Lớp phó học tập');
+    const roleViceLabor = classStudents.find((s) => s.role === 'Lớp phó lao động');
+    const roleRedFlag = classStudents.find((s) => s.role === 'Cán sự cờ đỏ');
+    const roleTreasurer = classStudents.find((s) => s.role === 'Thủ quỹ');
+    const roleTeam1 = classStudents.find((s) => s.group === 1 && s.role === 'Tổ trưởng');
+    const roleTeam2 = classStudents.find((s) => s.group === 2 && s.role === 'Tổ trưởng');
+    const roleTeam3 = classStudents.find((s) => s.group === 3 && s.role === 'Tổ trưởng');
+    const roleTeam4 = classStudents.find((s) => s.group === 4 && s.role === 'Tổ trưởng');
+
+    const resolveOfficer = (roleStudent: Student | undefined, currentName: string) => {
+      if (roleStudent) return roleStudent.fullName;
+      if (isStudentInClass(currentName)) return currentName.trim();
+      return 'Chưa chỉ định';
+    };
+
+    // For Treasurer: allow either the student holding 'Thủ quỹ' OR a custom name typed from the keyboard,
+    // but always replace legacy fake names (like 'Trần Ngọc Bảo Trân') or empty values with the actual 'Thủ quỹ' student
+    const currentTreasurer = (cls.officers?.treasurerName || '').trim();
+    let resolvedTreasurer = currentTreasurer;
+    if (
+      !currentTreasurer ||
+      currentTreasurer === 'Chưa chỉ định' ||
+      LEGACY_FAKE_NAMES.has(currentTreasurer)
+    ) {
+      resolvedTreasurer = roleTreasurer ? roleTreasurer.fullName : 'Chưa chỉ định';
+    }
+
+    const newOfficers = {
+      monitorName: resolveOfficer(roleMonitor, cls.officers?.monitorName),
+      viceAcademicName: resolveOfficer(roleViceAcademic, cls.officers?.viceAcademicName),
+      viceLaborName: resolveOfficer(roleViceLabor, cls.officers?.viceLaborName),
+      redFlagName: resolveOfficer(roleRedFlag, cls.officers?.redFlagName),
+      treasurerName: resolvedTreasurer,
+      team1LeaderName: resolveOfficer(roleTeam1, cls.officers?.team1LeaderName),
+      team2LeaderName: resolveOfficer(roleTeam2, cls.officers?.team2LeaderName),
+      team3LeaderName: resolveOfficer(roleTeam3, cls.officers?.team3LeaderName),
+      team4LeaderName: resolveOfficer(roleTeam4, cls.officers?.team4LeaderName),
+    };
+
+    const hasChanged =
+      newOfficers.monitorName !== cls.officers?.monitorName ||
+      newOfficers.viceAcademicName !== cls.officers?.viceAcademicName ||
+      newOfficers.viceLaborName !== cls.officers?.viceLaborName ||
+      newOfficers.redFlagName !== cls.officers?.redFlagName ||
+      newOfficers.treasurerName !== cls.officers?.treasurerName ||
+      newOfficers.team1LeaderName !== cls.officers?.team1LeaderName ||
+      newOfficers.team2LeaderName !== cls.officers?.team2LeaderName ||
+      newOfficers.team3LeaderName !== cls.officers?.team3LeaderName ||
+      newOfficers.team4LeaderName !== cls.officers?.team4LeaderName;
+
+    if (!hasChanged) return cls;
+
+    const updated: HomeroomClass = {
+      ...cls,
+      officers: newOfficers,
+    };
+    changedClasses.push(updated);
+    return updated;
+  });
+
+  return { classes: nextClasses, changedClasses };
+}
+
+export function reconcileFinanceTransactionsWithStudents(
+  transactions: FinanceTransaction[]
+): { transactions: FinanceTransaction[]; changedTransactions: FinanceTransaction[] } {
+  const changedTransactions: FinanceTransaction[] = [];
+  const nextTransactions = transactions.map((tx) => {
+    let recordedBy = tx.recordedBy;
+    let payerOrReceiver = tx.payerOrReceiver;
+
+    if (recordedBy === 'Trần Ngọc Bảo Trân (Thủ quỹ 10A3)') {
+      recordedBy = 'Phạm Ngọc Diệp (Thủ quỹ 10A3)';
+    }
+    if (payerOrReceiver === 'Lê Hoàng Nam (Lớp phó lao động)') {
+      payerOrReceiver = 'Tạ Minh Triết (Lớp phó lao động)';
+    }
+    if (payerOrReceiver === 'Đặng Tuấn Kiệt (Tổ trưởng Tổ 1)') {
+      payerOrReceiver = 'Nguyễn Văn An (Tổ trưởng Tổ 1)';
+    }
+
+    if (recordedBy !== tx.recordedBy || payerOrReceiver !== tx.payerOrReceiver) {
+      const updated = { ...tx, recordedBy, payerOrReceiver };
+      changedTransactions.push(updated);
+      return updated;
+    }
+    return tx;
+  });
+
+  return { transactions: nextTransactions, changedTransactions };
+}
+
+export const DEFAULT_FINANCE_TRANSACTIONS: FinanceTransaction[] = [
+  {
+    id: 'fin_10a3_01',
+    className: 'Lớp 10A3',
+    type: 'income',
+    amount: 3600000,
+    category: 'Initial_Fund',
+    title: 'Thu quỹ lớp Học kỳ I (36 học sinh x 100.000đ)',
+    description: '4 Tổ trưởng thu đủ 100% học sinh trong lớp và bàn giao cho Thủ quỹ.',
+    date: '2026-09-12',
+    week: 2,
+    semester: 1,
+    payerOrReceiver: 'Tập thể 36 học sinh Lớp 10A3',
+    group: 'all',
+    paymentMethod: 'cash',
+    voucherCode: 'PT-001',
+    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
+    approvedBy: 'Bồ Công Lâm (GVCN)',
+    createdAt: '2026-09-12T09:00:00.000Z',
+  },
+  {
+    id: 'fin_10a3_02',
+    className: 'Lớp 10A3',
+    type: 'income',
+    amount: 300000,
+    category: 'Award_Bonus',
+    title: 'Tiền thưởng Nhất thi đua tháng 10 của Đoàn trường',
+    description: 'Đoàn trường khen thưởng tập thể lớp dẫn đầu nề nếp và học tập.',
+    date: '2026-10-26',
+    week: 7,
+    semester: 1,
+    payerOrReceiver: 'BCH Đoàn Trường THPT Huỳnh Tấn Phát',
+    group: 'all',
+    paymentMethod: 'cash',
+    voucherCode: 'PT-002',
+    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
+    approvedBy: 'Bồ Công Lâm (GVCN)',
+    createdAt: '2026-10-26T10:30:00.000Z',
+  },
+  {
+    id: 'fin_10a3_03',
+    className: 'Lớp 10A3',
+    type: 'income',
+    amount: 180000,
+    category: 'Scrap_Plan',
+    title: 'Thu phong trào Kế hoạch nhỏ & thu gom giấy vụn đợt 1',
+    description: 'Bán giấy báo cũ, vỏ lon của 4 tổ đóng góp xây dựng quỹ lớp.',
+    date: '2026-10-28',
+    week: 8,
+    semester: 1,
+    payerOrReceiver: '4 Tổ (Tổ 1, Tổ 2, Tổ 3, Tổ 4)',
+    group: 'all',
+    paymentMethod: 'cash',
+    voucherCode: 'PT-003',
+    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
+    approvedBy: 'Bồ Công Lâm (GVCN)',
+    createdAt: '2026-10-28T16:15:00.000Z',
+  },
+  {
+    id: 'fin_10a3_04',
+    className: 'Lớp 10A3',
+    type: 'expense',
+    amount: 540000,
+    category: 'Photocopy_Study',
+    title: 'Chi photo đề cương ôn tập kiểm tra giữa kỳ I (6 môn)',
+    description: '36 bộ đề cương Toán, Lý, Hóa, Anh, Văn, Sử (15.000đ/bộ).',
+    date: '2026-10-20',
+    week: 7,
+    semester: 1,
+    payerOrReceiver: 'Tiệm Photocopy Minh Trí',
+    group: 'all',
+    paymentMethod: 'transfer',
+    voucherCode: 'PC-001',
+    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
+    approvedBy: 'Bồ Công Lâm (GVCN)',
+    createdAt: '2026-10-20T14:20:00.000Z',
+  },
+  {
+    id: 'fin_10a3_05',
+    className: 'Lớp 10A3',
+    type: 'expense',
+    amount: 285000,
+    category: 'Class_Cleaning',
+    title: 'Mua nước uống tinh khiết tháng 10, chổi quét lớp & khăn lau bảng',
+    description: '15 bình nước uống 20L + 3 cây chổi cỏ + 2 hộp phấn không bụi.',
+    date: '2026-10-24',
+    week: 7,
+    semester: 1,
+    payerOrReceiver: 'Tạ Minh Triết (Lớp phó lao động)',
+    group: 'all',
+    paymentMethod: 'cash',
+    voucherCode: 'PC-002',
+    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
+    approvedBy: 'Bồ Công Lâm (GVCN)',
+    createdAt: '2026-10-24T11:10:00.000Z',
+  },
+  {
+    id: 'fin_10a3_06',
+    className: 'Lớp 10A3',
+    type: 'expense',
+    amount: 250000,
+    category: 'Reward_Students',
+    title: 'Thưởng Tổ 1 đạt Cờ đầu tuần 8 & 5 học sinh điểm thi đua cao nhất',
+    description: '10 cuốn tập + bút bi khen thưởng tiết Sinh hoạt lớp cuối tuần.',
+    date: '2026-10-31',
+    week: 8,
+    semester: 1,
+    payerOrReceiver: 'Nguyễn Văn An (Tổ trưởng Tổ 1)',
+    group: 1,
+    paymentMethod: 'cash',
+    voucherCode: 'PC-003',
+    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
+    approvedBy: 'Bồ Công Lâm (GVCN)',
+    createdAt: '2026-10-31T10:45:00.000Z',
+  },
+  {
+    id: 'fin_10a1_01',
+    className: 'Lớp 10A1',
+    type: 'income',
+    amount: 4200000,
+    category: 'Initial_Fund',
+    title: 'Thu quỹ lớp Học kỳ I Lớp 10A1 (42 học sinh x 100.000đ)',
+    description: 'Thu đủ 42 học sinh theo danh sách lớp 10A1.',
+    date: '2026-09-14',
+    week: 2,
+    semester: 1,
+    payerOrReceiver: 'Tập thể 42 học sinh Lớp 10A1',
+    group: 'all',
+    paymentMethod: 'cash',
+    voucherCode: 'PT-001',
+    recordedBy: 'Nguyễn Hà Phương (Thủ quỹ 10A1)',
+    approvedBy: 'Trần Minh Đức (GVCN)',
+    createdAt: '2026-09-14T08:30:00.000Z',
   },
 ];
 
@@ -388,6 +656,7 @@ const STORAGE_KEYS = {
   DELEGATED_USERS: 'thidua_delegated_users_v1',
   SCHEDULED_ACTIVITIES: 'thidua_scheduled_activities_v1',
   HOMEROOM_CLASSES: 'thidua_homeroom_classes_v1',
+  FINANCE_TRANSACTIONS: 'thidua_finance_transactions_v1',
 };
 
 export function loadStoredData() {
@@ -403,18 +672,49 @@ export function loadStoredData() {
     const delegatedUsers = localStorage.getItem(STORAGE_KEYS.DELEGATED_USERS);
     const scheduledActivities = localStorage.getItem(STORAGE_KEYS.SCHEDULED_ACTIVITIES);
     const homeroomClasses = localStorage.getItem(STORAGE_KEYS.HOMEROOM_CLASSES);
+    const financeTransactions = localStorage.getItem(STORAGE_KEYS.FINANCE_TRANSACTIONS);
 
     let parsedAccessCodes = accessCodes
       ? (JSON.parse(accessCodes) as AccessCodesConfig)
       : DEFAULT_ACCESS_CODES;
 
-    // Ensure teacher code defaults to CN230876 if it was GVCN2025
+    // Ensure teacher code defaults to CN230876 if it was GVCN2025 and treasurer defaults to TQ_2025
     if (!parsedAccessCodes || parsedAccessCodes.teacher === 'GVCN2025') {
       parsedAccessCodes = { ...DEFAULT_ACCESS_CODES, ...(parsedAccessCodes || {}), teacher: 'CN230876' };
     }
+    if (!parsedAccessCodes.treasurer) {
+      parsedAccessCodes = { ...parsedAccessCodes, treasurer: 'TQ_2025' };
+    }
+
+    const parsedStudents: Student[] = students
+      ? (JSON.parse(students) as Student[])
+      : DEFAULT_STUDENTS;
+
+    // Ensure hs_04 (Phạm Ngọc Diệp) in stored students has role 'Thủ quỹ' if no student in Lớp 10A3 holds 'Thủ quỹ'
+    const has10A3Treasurer = parsedStudents.some(
+      (s) => (s.className || 'Lớp 10A3') === 'Lớp 10A3' && s.role === 'Thủ quỹ'
+    );
+    const normalizedStudents = has10A3Treasurer
+      ? parsedStudents
+      : parsedStudents.map((s) =>
+          s.id === 'hs_04' && s.role === 'Học sinh' ? { ...s, role: 'Thủ quỹ' as const } : s
+        );
+
+    const rawHomeroomClasses = homeroomClasses
+      ? (JSON.parse(homeroomClasses) as HomeroomClass[])
+      : DEFAULT_HOMEROOM_CLASSES;
+    const { classes: reconciledClasses } = reconcileHomeroomClassesWithStudents(
+      rawHomeroomClasses,
+      normalizedStudents
+    );
+
+    const rawFinance = financeTransactions
+      ? (JSON.parse(financeTransactions) as FinanceTransaction[])
+      : DEFAULT_FINANCE_TRANSACTIONS;
+    const { transactions: reconciledFinance } = reconcileFinanceTransactionsWithStudents(rawFinance);
 
     return {
-      students: students ? (JSON.parse(students) as Student[]) : DEFAULT_STUDENTS,
+      students: normalizedStudents,
       categories: categories
         ? (JSON.parse(categories) as CriteriaCategory[])
         : DEFAULT_CRITERIA_CATEGORIES,
@@ -434,9 +734,8 @@ export function loadStoredData() {
       scheduledActivities: scheduledActivities
         ? (JSON.parse(scheduledActivities) as ScheduledActivity[])
         : DEFAULT_SCHEDULED_ACTIVITIES,
-      homeroomClasses: homeroomClasses
-        ? (JSON.parse(homeroomClasses) as HomeroomClass[])
-        : DEFAULT_HOMEROOM_CLASSES,
+      homeroomClasses: reconciledClasses,
+      financeTransactions: reconciledFinance,
     };
   } catch (err) {
     console.error('Error loading data from localStorage, fallback to defaults:', err);
@@ -452,6 +751,7 @@ export function loadStoredData() {
       delegatedUsers: DEFAULT_DELEGATED_USERS,
       scheduledActivities: DEFAULT_SCHEDULED_ACTIVITIES,
       homeroomClasses: DEFAULT_HOMEROOM_CLASSES,
+      financeTransactions: DEFAULT_FINANCE_TRANSACTIONS,
     };
   }
 }
@@ -494,5 +794,6 @@ export function resetAllToDefaults() {
     delegatedUsers: DEFAULT_DELEGATED_USERS,
     scheduledActivities: DEFAULT_SCHEDULED_ACTIVITIES,
     homeroomClasses: DEFAULT_HOMEROOM_CLASSES,
+    financeTransactions: DEFAULT_FINANCE_TRANSACTIONS,
   };
 }

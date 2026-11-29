@@ -51,7 +51,7 @@ export const DEFAULT_STUDENTS: Student[] = [
     gender: 'Nữ',
     dob: '2009-11-04',
     group: 1,
-    role: 'Học sinh',
+    role: 'Thủ quỹ',
     parentName: 'Phạm Tiến Dũng',
     parentPhone: '0912345604',
     parentEmail: 'dung.pham@gmail.com',

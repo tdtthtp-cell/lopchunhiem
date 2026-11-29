@@ -50,7 +50,10 @@ export const ManageAccessCodesModal: React.FC<ManageAccessCodesModalProps> = ({
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'standard' | 'delegated'>('delegated');
-  const [codes, setCodes] = useState<AccessCodesConfig>({ ...accessCodes });
+  const [codes, setCodes] = useState<AccessCodesConfig>({
+    ...accessCodes,
+    treasurer: accessCodes.treasurer || 'TQ_2025',
+  });
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copiedAllStatus, setCopiedAllStatus] = useState<boolean>(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
@@ -100,13 +103,14 @@ export const ManageAccessCodesModal: React.FC<ManageAccessCodesModalProps> = ({
 Kính gửi Ban cán sự và các Tổ trưởng, dưới đây là mã phân quyền đăng nhập chấm điểm thi đua:
 
 1. Giáo viên chủ nhiệm: ${codes.teacher}
-2. Tổ trưởng Tổ 1: ${codes.team1}
-3. Tổ trưởng Tổ 2: ${codes.team2}
-4. Tổ trưởng Tổ 3: ${codes.team3}
-5. Tổ trưởng Tổ 4: ${codes.team4}
-6. Ban cán sự (Lớp trưởng / Lớp phó / Cờ đỏ): ${codes.monitor}
+2. Thủ quỹ lớp (Quản lý thu/chi quỹ lớp): ${codes.treasurer || 'TQ_2025'}
+3. Tổ trưởng Tổ 1: ${codes.team1}
+4. Tổ trưởng Tổ 2: ${codes.team2}
+5. Tổ trưởng Tổ 3: ${codes.team3}
+6. Tổ trưởng Tổ 4: ${codes.team4}
+7. Ban cán sự (Lớp trưởng / Lớp phó / Cờ đỏ): ${codes.monitor}
 
-⚠️ Lưu ý: Các bạn bảo mật mã phân quyền của tổ mình, không chia sẻ ra ngoài.
+⚠️ Lưu ý: Các bạn bảo mật mã phân quyền của mình, không chia sẻ ra ngoài.
 Trân trọng, GVCN ${teacherName}.`;
 
     navigator.clipboard.writeText(text);
@@ -248,9 +252,16 @@ Trân trọng cảm ơn Thầy/Cô!`;
     {
       key: 'teacher',
       label: 'Giáo Viên Chủ Nhiệm',
-      subLabel: 'Toàn quyền: cấu hình, duyệt điểm, sửa thủ công, xuất báo cáo, uỷ quyền',
+      subLabel: 'Toàn quyền: cấu hình, duyệt điểm, quản lý thu/chi quỹ lớp, xuất báo cáo, uỷ quyền',
       prefix: 'CN',
       color: 'indigo',
+    },
+    {
+      key: 'treasurer',
+      label: 'Thủ Quỹ Lớp (Quản lý Tài chính Thu / Chi)',
+      subLabel: 'Quyền lập phiếu thu/chi, chỉnh sửa, xoá dữ liệu tài chính và xuất báo cáo quỹ lớp',
+      prefix: 'TQ',
+      color: 'emerald',
     },
     {
       key: 'team1',
@@ -801,7 +812,7 @@ Trân trọng cảm ơn Thầy/Cô!`;
             {/* List of roles and codes */}
             <div className="space-y-2.5">
               {rolesConfigList.map((item) => {
-                const currentValue = codes[item.key];
+                const currentValue = codes[item.key] || '';
                 const isCopied = copiedKey === item.key;
 
                 return (
