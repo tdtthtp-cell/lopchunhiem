@@ -49,6 +49,7 @@ interface ActivityScheduleManagerProps {
   currentUser: CurrentUser;
   onSaveActivity: (activity: ScheduledActivity) => void;
   onDeleteActivity: (activityId: string) => void;
+  onBatchDeleteActivities?: (activityIds: string[]) => void;
   onRecordNotification: (record: Omit<NotificationRecord, 'id' | 'createdAt'>) => void;
 }
 
@@ -105,12 +106,15 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
   currentUser,
   onSaveActivity,
   onDeleteActivity,
+  onBatchDeleteActivities,
   onRecordNotification,
 }) => {
+  const isSuperOrTeacher =
+    currentUser.role === 'super_admin' || currentUser.role === 'teacher';
+
   // Permission check: Only authorized roles can add/edit/delete/toggle/remind
   const canManageSchedule =
-    currentUser.role === 'super_admin' ||
-    currentUser.role === 'teacher' ||
+    isSuperOrTeacher ||
     currentUser.role === 'team_leader' ||
     currentUser.role === 'class_monitor' ||
     (currentUser.role === 'delegated' &&
@@ -122,8 +126,14 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
   const [frequencyTab, setFrequencyTab] = useState<'all' | ScheduleFrequency>('all');
   const [selectedCategory, setSelectedCategory] = useState<'all' | ScheduleCategory>('all');
   const [selectedScopeFilter, setSelectedScopeFilter] = useState<string>('all');
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  // Mặc định chỉ hiển thị các lịch đang hoạt động (chưa hoàn thành); khi đánh dấu hoàn thành sẽ tự động ẩn đi
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('active');
   const [searchQuery, setSearchQuery] = useState('');
+  const [autoDeleteOnComplete, setAutoDeleteOnComplete] = useState<boolean>(false);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    message: string;
+    completedActivityId?: string;
+  } | null>(null);
 
   // Form Modal State (Add / Edit Activity)
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -159,11 +169,13 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
   // Statistics
   const stats = useMemo(() => {
     const total = activities.length;
-    const dailyCount = activities.filter((a) => a.frequency === 'daily').length;
-    const weeklyCount = activities.filter((a) => a.frequency === 'weekly').length;
-    const monthlyCount = activities.filter((a) => a.frequency === 'monthly').length;
-    const completedCount = activities.filter((a) => a.status === 'completed').length;
-    const pendingCount = activities.filter((a) => a.status !== 'completed').length;
+    const activeList = activities.filter((a) => a.status !== 'completed');
+    const dailyCount = activeList.filter((a) => a.frequency === 'daily').length;
+    const weeklyCount = activeList.filter((a) => a.frequency === 'weekly').length;
+    const monthlyCount = activeList.filter((a) => a.frequency === 'monthly').length;
+    const completedList = activities.filter((a) => a.status === 'completed');
+    const completedCount = completedList.length;
+    const pendingCount = activeList.length;
     const totalRemindersSent = activities.reduce((acc, a) => acc + (a.reminderCount || 0), 0);
     return {
       total,
@@ -171,18 +183,24 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
       weeklyCount,
       monthlyCount,
       completedCount,
+      completedIds: completedList.map((a) => a.id),
       pendingCount,
       totalRemindersSent,
       completionRate: total > 0 ? Math.round((completedCount / total) * 100) : 0,
     };
   }, [activities]);
 
-  // Filtered activities
+  // Filtered activities (By default 'active' hides completed tasks so they are no longer displayed)
   const filteredActivities = useMemo(() => {
     return activities.filter((act) => {
+      if (selectedStatusFilter === 'active') {
+        if (act.status === 'completed') return false;
+      } else if (selectedStatusFilter !== 'all') {
+        if (act.status !== selectedStatusFilter) return false;
+      }
+
       if (frequencyTab !== 'all' && act.frequency !== frequencyTab) return false;
       if (selectedCategory !== 'all' && act.category !== selectedCategory) return false;
-      if (selectedStatusFilter !== 'all' && act.status !== selectedStatusFilter) return false;
 
       if (selectedScopeFilter !== 'all') {
         if (selectedScopeFilter === 'officers' && act.assignedScope !== 'officers') return false;
@@ -344,19 +362,66 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
     setIsFormModalOpen(false);
   };
 
-  // Quick Toggle Status
+  // Mark activity as completed (automatically hides it from active list, or deletes immediately if autoDeleteOnComplete is true)
+  const handleMarkCompleted = (act: ScheduledActivity) => {
+    if (!canManageSchedule) return;
+    if (autoDeleteOnComplete) {
+      onDeleteActivity(act.id);
+      setStatusFeedback({
+        message: `Đã hoàn thành và xoá vĩnh viễn lịch "${act.title}" để giải phóng dung lượng lưu trữ.`,
+      });
+    } else {
+      onSaveActivity({
+        ...act,
+        status: 'completed',
+      });
+      setStatusFeedback({
+        message: `Đã đánh dấu hoàn thành lịch "${act.title}" — lịch đã được ẩn khỏi danh sách nhắc việc.`,
+        completedActivityId: act.id,
+      });
+    }
+  };
+
+  // Permanently delete all completed activities to free up storage capacity
+  const handlePurgeCompletedActivities = () => {
+    if (stats.completedIds.length === 0) return;
+    const count = stats.completedIds.length;
+    if (onBatchDeleteActivities) {
+      onBatchDeleteActivities(stats.completedIds);
+    } else {
+      for (const id of stats.completedIds) {
+        onDeleteActivity(id);
+      }
+    }
+    if (selectedStatusFilter === 'completed') {
+      setSelectedStatusFilter('active');
+    }
+    setStatusFeedback({
+      message: `Đã xoá vĩnh viễn ${count} lịch đã hoàn thành, làm trống dung lượng lưu trữ hệ thống!`,
+    });
+  };
+
+  // Quick Toggle Status between pending and in_progress
   const handleToggleStatus = (act: ScheduledActivity) => {
     if (!canManageSchedule) return;
+    if (act.status === 'completed') {
+      onSaveActivity({
+        ...act,
+        status: 'pending',
+      });
+      return;
+    }
     const nextStatus: ScheduledActivity['status'] =
-      act.status === 'completed'
-        ? 'pending'
-        : act.status === 'pending'
-        ? 'in_progress'
-        : 'completed';
-    onSaveActivity({
-      ...act,
-      status: nextStatus,
-    });
+      act.status === 'pending' ? 'in_progress' : 'completed';
+
+    if (nextStatus === 'completed') {
+      handleMarkCompleted(act);
+    } else {
+      onSaveActivity({
+        ...act,
+        status: nextStatus,
+      });
+    }
   };
 
   // Generate reminder message for a single activity
@@ -504,10 +569,10 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Top Banner & Summary Cards */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
             <div className="flex items-center gap-2.5">
               <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
@@ -515,10 +580,10 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
               </div>
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                  Kế Hoạch & Lịch Hoạt Động Hằng Ngày, Tuần, Tháng
+                  Kế Hoạch & Lịch Nhắc Việc Hằng Ngày, Tuần, Tháng
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Quản lý lịch trực nhật, truy bài, sinh hoạt lớp, hoạt động chủ điểm tháng và gửi thông báo nhắc việc tự động
+                  Lịch đã đánh dấu hoàn thành sẽ tự động ẩn khỏi danh sách hiển thị; GVCN có thể xoá hẳn để làm trống dung lượng lưu trữ
                 </p>
               </div>
             </div>
@@ -526,16 +591,46 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
 
           {canManageSchedule ? (
             <div className="flex flex-wrap items-center gap-2">
+              {/* Auto-delete on complete checkbox */}
+              {isSuperOrTeacher && (
+                <label
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer hover:bg-slate-100"
+                  title="Khi bật, nhấn Hoàn thành sẽ tự động xoá luôn lịch đó khỏi bộ nhớ để tiết kiệm dung lượng"
+                >
+                  <input
+                    type="checkbox"
+                    checked={autoDeleteOnComplete}
+                    onChange={(e) => setAutoDeleteOnComplete(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded text-indigo-600 border-slate-300"
+                  />
+                  <span>Tự xoá khi hoàn thành</span>
+                </label>
+              )}
+
+              {/* Purge completed schedules button to free up storage */}
+              {isSuperOrTeacher && stats.completedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePurgeCompletedActivities}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition-colors"
+                  title="Xoá vĩnh viễn toàn bộ các lịch đã hoàn thành để làm trống dung lượng lưu trữ"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Xoá {stats.completedCount} lịch đã xong (Làm trống bộ nhớ)
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
                   setIsBatchRemindModalOpen(true);
                   setCopiedReminder(false);
                 }}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors"
+                disabled={stats.pendingCount === 0}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors"
               >
                 <BellRing className="w-4 h-4" />
-                Gửi Nhắc Việc Hàng Loạt ({stats.pendingCount})
+                Nhắc Việc Hàng Loạt ({stats.pendingCount})
               </button>
 
               <button
@@ -544,91 +639,56 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
                 className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-xs transition-colors"
               >
                 <Plus className="w-4 h-4" />
-                + Lên Lịch Hoạt Động Mới
+                + Lên Lịch Mới
               </button>
             </div>
           ) : (
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-600 rounded-xl text-xs font-medium border border-slate-200">
               <Lock className="w-3.5 h-3.5 text-slate-400" />
-              <span>Chế độ xem lịch công tác (Chỉ GVCN & Cán bộ lớp mới có quyền tạo lịch & nhắc việc)</span>
+              <span>Chế độ xem lịch công tác</span>
             </div>
           )}
         </div>
 
-        {/* 4 Summary Metrics */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-slate-500 block">
-                Tổng lịch hoạt động
-              </span>
-              <span className="text-xl font-black text-slate-900 mt-0.5 block">
-                {stats.total} <span className="text-xs font-semibold text-slate-500">nhiệm vụ</span>
-              </span>
-              <span className="text-[10px] text-slate-400">
-                {stats.dailyCount} Ngày • {stats.weeklyCount} Tuần • {stats.monthlyCount} Tháng
-              </span>
+        {/* Feedback Banner when marking completed or deleting to free up storage */}
+        {statusFeedback && (
+          <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{statusFeedback.message}</span>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
-              <ListTodo className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-emerald-700 block">
-                Tiến độ hoàn thành
-              </span>
-              <span className="text-xl font-black text-emerald-800 mt-0.5 block">
-                {stats.completedCount}/{stats.total}{' '}
-                <span className="text-xs font-bold">({stats.completionRate}%)</span>
-              </span>
-              <span className="text-[10px] text-emerald-600">
-                Đã thực hiện đúng tiến độ
-              </span>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-amber-800 block">
-                Đang chờ & Cần nhắc việc
-              </span>
-              <span className="text-xl font-black text-amber-900 mt-0.5 block">
-                {stats.pendingCount} <span className="text-xs font-semibold">hoạt động</span>
-              </span>
-              <span className="text-[10px] text-amber-700">
-                Sẵn sàng gửi thông báo Zalo/Email
-              </span>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
-              <Clock className="w-5 h-5" />
+            <div className="flex items-center gap-2">
+              {statusFeedback.completedActivityId && isSuperOrTeacher && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (statusFeedback.completedActivityId) {
+                      onDeleteActivity(statusFeedback.completedActivityId);
+                      setStatusFeedback({
+                        message:
+                          'Đã xoá vĩnh viễn lịch nhắc việc vừa hoàn thành để làm trống dung lượng lưu trữ!',
+                      });
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] flex items-center gap-1"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Xoá hẳn để làm trống dung lượng
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setStatusFeedback(null)}
+                className="text-emerald-700 hover:text-emerald-950 px-2 py-0.5 font-bold"
+              >
+                ✕
+              </button>
             </div>
           </div>
+        )}
 
-          <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/80 flex items-center justify-between">
-            <div>
-              <span className="text-[11px] font-semibold text-purple-700 block">
-                Lượt thông báo nhắc việc
-              </span>
-              <span className="text-xl font-black text-purple-900 mt-0.5 block">
-                {stats.totalRemindersSent} <span className="text-xs font-semibold">lượt gửi</span>
-              </span>
-              <span className="text-[10px] text-purple-600">
-                Đồng bộ nhật ký thông báo lớp
-              </span>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center">
-              <BellRing className="w-5 h-5" />
-            </div>
-          </div>
-        </div>
-
-        {/* Frequency Sub-Tabs (Tất cả / Hằng ngày / Hằng tuần / Hằng tháng) */}
-        <div className="pt-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        {/* Frequency Sub-Tabs (Đếm theo số lịch đang hoạt động, ẩn lịch đã hoàn thành) */}
+        <div className="pt-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl">
             <button
               type="button"
@@ -640,7 +700,7 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
               }`}
             >
               <Calendar className="w-3.5 h-3.5" />
-              Tất cả ({stats.total})
+              Đang nhắc việc ({stats.pendingCount})
             </button>
             <button
               type="button"
@@ -652,7 +712,7 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
               }`}
             >
               <CalendarDays className="w-3.5 h-3.5" />
-              Lịch Hằng Ngày ({stats.dailyCount})
+              Hằng Ngày ({stats.dailyCount})
             </button>
             <button
               type="button"
@@ -664,7 +724,7 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
               }`}
             >
               <CalendarRange className="w-3.5 h-3.5" />
-              Lịch Hằng Tuần ({stats.weeklyCount})
+              Hằng Tuần ({stats.weeklyCount})
             </button>
             <button
               type="button"
@@ -676,7 +736,7 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
               }`}
             >
               <CalendarClock className="w-3.5 h-3.5" />
-              Lịch Hằng Tháng ({stats.monthlyCount})
+              Hằng Tháng ({stats.monthlyCount})
             </button>
           </div>
 
@@ -718,10 +778,14 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
               onChange={(e) => setSelectedStatusFilter(e.target.value)}
               className="bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500"
             >
-              <option value="all">Tất cả trạng thái</option>
+              <option value="active">Đang cần thực hiện (Ẩn lịch đã xong)</option>
               <option value="pending">Chưa thực hiện</option>
               <option value="in_progress">Đang thực hiện</option>
-              <option value="completed">Đã hoàn thành</option>
+              {isSuperOrTeacher && (
+                <option value="completed">
+                  Đã hoàn thành - Chờ xoá ({stats.completedCount})
+                </option>
+              )}
             </select>
 
             <div className="relative">
@@ -740,13 +804,17 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
 
       {/* Activity Cards Grid */}
       {filteredActivities.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
-          <CalendarClock className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-2">
+          <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2" />
           <h3 className="text-sm font-bold text-slate-700">
-            Không tìm thấy lịch hoạt động phù hợp với bộ lọc
+            {selectedStatusFilter === 'active'
+              ? 'Tất cả lịch nhắc việc đã được hoàn thành!'
+              : 'Không có lịch nhắc việc nào trong danh mục này'}
           </h3>
-          <p className="text-xs text-slate-400 mt-1">
-            Bạn có thể chuyển sang tab khác hoặc thêm lịch hoạt động mới cho lớp.
+          <p className="text-xs text-slate-400">
+            {selectedStatusFilter === 'active' && stats.completedCount > 0
+              ? `Có ${stats.completedCount} lịch đã hoàn thành đang được ẩn. GVCN có thể nhấn "Xoá ${stats.completedCount} lịch đã xong" ở trên để làm trống dung lượng lưu trữ.`
+              : 'Bạn có thể nhấn "+ Lên Lịch Mới" để tạo lịch nhắc việc tiếp theo cho lớp.'}
           </p>
         </div>
       ) : (
@@ -799,48 +867,41 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
                       {/* Priority Badge */}
                       {act.priority === 'urgent' && (
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
-                          🔥 Khẩn cấp
+                          Khẩn cấp
                         </span>
                       )}
                       {act.priority === 'high' && (
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                          ⭐ Quan trọng
+                          Quan trọng
                         </span>
                       )}
                     </div>
 
-                    {/* Status Badge */}
-                    <div>
+                    {/* Status & Quick Complete Action */}
+                    <div className="flex items-center gap-1.5">
                       {canManageSchedule ? (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(act)}
-                          title="Nhấn để chuyển nhanh trạng thái thực hiện"
-                          className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
-                            isCompleted
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200'
-                              : isInProgress
-                              ? 'bg-blue-100 text-blue-800 border-blue-300 hover:bg-blue-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                          }`}
-                        >
-                          {isCompleted ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              Đã hoàn thành
-                            </>
-                          ) : isInProgress ? (
-                            <>
-                              <RefreshCw className="w-3 h-3 text-blue-600" />
-                              Đang thực hiện
-                            </>
+                        <>
+                          {!isCompleted ? (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkCompleted(act)}
+                              title="Đánh dấu hoàn thành (Sẽ ẩn khỏi danh sách hiển thị)"
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-colors"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Hoàn thành
+                            </button>
                           ) : (
-                            <>
-                              <Circle className="w-3 h-3 text-amber-600" />
-                              Chưa thực hiện
-                            </>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleStatus(act)}
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              Đã xong (Nhấn để mở lại)
+                            </button>
                           )}
-                        </button>
+                        </>
                       ) : (
                         <span
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
@@ -880,10 +941,10 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
                       <span className="font-semibold">{getScheduleTimingLabel(act)}</span>
                       <span className="text-[10px] px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-500 ml-auto">
                         {act.session === 'morning'
-                          ? '☀️ Buổi sáng'
+                          ? 'Buổi sáng'
                           : act.session === 'afternoon'
-                          ? '🌤️ Buổi chiều'
-                          : '📅 Cả ngày'}
+                          ? 'Buổi chiều'
+                          : 'Cả ngày'}
                       </span>
                     </div>
 
@@ -914,15 +975,17 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
 
                   {canManageSchedule && (
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenReminder(act)}
-                        className="flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold transition-colors"
-                        title="Gửi thông báo nhắc việc qua Zalo, Email hoặc Thông báo đẩy"
-                      >
-                        <BellRing className="w-3.5 h-3.5" />
-                        Gửi nhắc việc
-                      </button>
+                      {!isCompleted && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReminder(act)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold transition-colors"
+                          title="Gửi thông báo nhắc việc qua Zalo, Email hoặc Thông báo đẩy"
+                        >
+                          <BellRing className="w-3.5 h-3.5" />
+                          Nhắc việc
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -936,18 +999,16 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
                       <button
                         type="button"
                         onClick={() => {
-                          if (
-                            confirm(
-                              `Bạn có chắc muốn xoá lịch hoạt động: "${act.title}" không?`
-                            )
-                          ) {
-                            onDeleteActivity(act.id);
-                          }
+                          onDeleteActivity(act.id);
+                          setStatusFeedback({
+                            message: `Đã xoá lịch nhắc việc "${act.title}" khỏi hệ thống để làm trống dung lượng lưu trữ.`,
+                          });
                         }}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition-colors"
-                        title="Xoá lịch hoạt động"
+                        className="flex items-center gap-1 px-2 py-1.5 text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 rounded-lg border border-rose-200 text-xs font-semibold transition-colors"
+                        title="Xoá vĩnh viễn lịch này để làm trống dung lượng lưu trữ"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
+                        <span>Xoá</span>
                       </button>
                     </div>
                   )}

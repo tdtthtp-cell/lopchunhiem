@@ -121,9 +121,9 @@ export async function initializeCloudDatabaseIfNeeded() {
         }
       }).catch(console.error);
 
-      // Check if scheduled activities need initial seed
+      // Check if scheduled activities need initial seed (only if never initialized in localStorage)
       getDocs(collection(db, PATHS.SCHEDULED_ACTIVITIES)).then((schedSnap) => {
-        if (schedSnap.empty) {
+        if (schedSnap.empty && !localStorage.getItem('thidua_scheduled_activities_v1')) {
           const b = writeBatch(db);
           for (const sa of DEFAULT_SCHEDULED_ACTIVITIES) {
             b.set(doc(db, PATHS.SCHEDULED_ACTIVITIES, sa.id), sa);
@@ -444,6 +444,15 @@ export async function cloudSaveScheduledActivity(activity: ScheduledActivity) {
 
 export async function cloudDeleteScheduledActivity(activityId: string) {
   await deleteDoc(doc(db, PATHS.SCHEDULED_ACTIVITIES, activityId));
+}
+
+export async function cloudBatchDeleteScheduledActivities(activityIds: string[]) {
+  if (activityIds.length === 0) return;
+  const batch = writeBatch(db);
+  for (const id of activityIds) {
+    batch.delete(doc(db, PATHS.SCHEDULED_ACTIVITIES, id));
+  }
+  await batch.commit();
 }
 
 export async function cloudBatchSaveScheduledActivities(activities: ScheduledActivity[]) {

@@ -57,6 +57,7 @@ import {
   cloudDeleteDelegatedUser,
   cloudSaveScheduledActivity,
   cloudDeleteScheduledActivity,
+  cloudBatchDeleteScheduledActivities,
   cloudSaveHomeroomClass,
   cloudDeleteHomeroomClass,
 } from './services/cloudSync';
@@ -197,7 +198,7 @@ export default function App() {
     });
 
     const unsubScheduled = subscribeToScheduledActivities((cloudScheduled) => {
-      if (cloudScheduled && cloudScheduled.length > 0) {
+      if (cloudScheduled) {
         setScheduledActivities(cloudScheduled);
         saveToStorage('SCHEDULED_ACTIVITIES', cloudScheduled);
       }
@@ -453,6 +454,17 @@ export default function App() {
       return updated;
     });
     cloudDeleteScheduledActivity(activityId).catch(console.error);
+  };
+
+  const handleBatchDeleteScheduledActivities = (activityIds: string[]) => {
+    if (activityIds.length === 0) return;
+    const idSet = new Set(activityIds);
+    setScheduledActivities((prev) => {
+      const updated = prev.filter((a) => !idSet.has(a.id));
+      saveToStorage('SCHEDULED_ACTIVITIES', updated);
+      return updated;
+    });
+    cloudBatchDeleteScheduledActivities(activityIds).catch(console.error);
   };
 
   // Handlers for Logs (Synced to Cloud)
@@ -798,6 +810,7 @@ export default function App() {
             currentUser={currentUser}
             onSaveActivity={handleSaveScheduledActivity}
             onDeleteActivity={handleDeleteScheduledActivity}
+            onBatchDeleteActivities={handleBatchDeleteScheduledActivities}
             onRecordNotification={(rec) => {
               const fullRec: NotificationRecord = {
                 ...rec,
