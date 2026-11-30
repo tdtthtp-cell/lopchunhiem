@@ -118,6 +118,12 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
   const isSuperOrTeacher =
     currentUser.role === 'super_admin' || currentUser.role === 'teacher';
 
+  // Quyền Đồng bộ dữ liệu lên Cloud: chỉ hiển thị cho Super Admin, Admin (GVCN) hoặc người được phân quyền canSyncCloudData
+  const canSyncCloudData =
+    isSuperOrTeacher ||
+    (currentUser.role === 'delegated' &&
+      Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
+
   // Permission check: Only authorized roles can add/edit/delete/toggle/remind
   const canManageSchedule =
     isSuperOrTeacher ||
@@ -593,32 +599,34 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
                   <h2 className="text-base sm:text-lg font-bold text-slate-900">
                     Kế Hoạch & Lịch Nhắc Việc Hằng Ngày, Tuần, Tháng
                   </h2>
-                  {/* Live Firestore Instant Sync Badge */}
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                      syncStatus === 'syncing'
-                        ? 'bg-amber-50 text-amber-700 border-amber-200'
-                        : syncStatus === 'error'
-                        ? 'bg-rose-50 text-rose-700 border-rose-200'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    }`}
-                    title="Trạng thái đồng bộ dữ liệu lịch & nhắc việc tức thì lên Cloud Firestore"
-                  >
+                  {/* Live Firestore Instant Sync Badge (Only visible to users with Cloud Sync permission) */}
+                  {canSyncCloudData && (
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                         syncStatus === 'syncing'
-                          ? 'bg-amber-500 animate-ping'
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
                           : syncStatus === 'error'
-                          ? 'bg-rose-500'
-                          : 'bg-emerald-500 animate-pulse'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       }`}
-                    />
-                    {syncStatus === 'syncing'
-                      ? 'Đang đồng bộ Firestore...'
-                      : syncStatus === 'error'
-                      ? 'Lỗi đồng bộ — Nhấn Đồng bộ ngay'
-                      : `Đã đồng bộ Firestore${lastSyncTime ? ` (${lastSyncTime})` : ''}`}
-                  </span>
+                      title="Trạng thái đồng bộ dữ liệu lịch & nhắc việc tức thì lên Cloud Firestore"
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          syncStatus === 'syncing'
+                            ? 'bg-amber-500 animate-ping'
+                            : syncStatus === 'error'
+                            ? 'bg-rose-500'
+                            : 'bg-emerald-500 animate-pulse'
+                        }`}
+                      />
+                      {syncStatus === 'syncing'
+                        ? 'Đang đồng bộ Firestore...'
+                        : syncStatus === 'error'
+                        ? 'Lỗi đồng bộ — Nhấn Đồng bộ ngay'
+                        : `Đã đồng bộ Firestore${lastSyncTime ? ` (${lastSyncTime})` : ''}`}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Lịch đã đánh dấu hoàn thành sẽ tự động ẩn khỏi danh sách hiển thị; GVCN có thể xoá hẳn để làm trống dung lượng lưu trữ
@@ -627,9 +635,9 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
             </div>
           </div>
 
-          {canManageSchedule ? (
+          {canManageSchedule || canSyncCloudData ? (
             <div className="flex flex-wrap items-center gap-2">
-              {onForceSyncSchedule && (
+              {canSyncCloudData && onForceSyncSchedule && (
                 <button
                   type="button"
                   onClick={onForceSyncSchedule}

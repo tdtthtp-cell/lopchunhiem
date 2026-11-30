@@ -72,6 +72,8 @@ export const ManageAccessCodesModal: React.FC<ManageAccessCodesModalProps> = ({
   const [delCanDelete, setDelCanDelete] = useState(false);
   const [delCanAdjust, setDelCanAdjust] = useState(false);
   const [delCanSendNotice, setDelCanSendNotice] = useState(true);
+  const [delCanManageSchedule, setDelCanManageSchedule] = useState(true);
+  const [delCanSyncCloudData, setDelCanSyncCloudData] = useState(false);
 
   // State to toggle code visibility in cards
   const [visibleCodes, setVisibleCodes] = useState<Record<string, boolean>>({});
@@ -147,6 +149,8 @@ Trân trọng, GVCN ${teacherName}.`;
     setDelCanDelete(false);
     setDelCanAdjust(false);
     setDelCanSendNotice(true);
+    setDelCanManageSchedule(true);
+    setDelCanSyncCloudData(false);
     setIsEditingDelegated(true);
   };
 
@@ -163,6 +167,8 @@ Trân trọng, GVCN ${teacherName}.`;
     setDelCanDelete(user.permissions.canDeleteLogs);
     setDelCanAdjust(user.permissions.canAdjustScores);
     setDelCanSendNotice(user.permissions.canSendNotice);
+    setDelCanManageSchedule(user.permissions.canManageSchedule !== false);
+    setDelCanSyncCloudData(Boolean(user.permissions.canSyncCloudData));
     setIsEditingDelegated(true);
   };
 
@@ -190,6 +196,8 @@ Trân trọng, GVCN ${teacherName}.`;
         canDeleteLogs: delCanDelete,
         canAdjustScores: delCanAdjust,
         canSendNotice: delCanSendNotice,
+        canManageSchedule: delCanManageSchedule,
+        canSyncCloudData: delCanSyncCloudData,
         groupScope: delGroupScope,
       },
     };
@@ -223,6 +231,8 @@ Trân trọng, GVCN ${teacherName}.`;
     if (user.permissions.canDeleteLogs) perms.push('Xoá nhật ký');
     if (user.permissions.canAdjustScores) perms.push('Điều chỉnh điểm thi đua');
     if (user.permissions.canSendNotice) perms.push('Gửi thông báo Zalo/Email phụ huynh');
+    if (user.permissions.canManageSchedule !== false) perms.push('Lên lịch công tác & nhắc việc');
+    if (user.permissions.canSyncCloudData) perms.push('Đồng bộ dữ liệu lên Cloud & Sao lưu cục bộ');
 
     const message = `📋 [THÔNG BÁO UỶ QUYỀN HỆ THỐNG THI ĐUA LỚP ${className.toUpperCase()}]
 Kính gửi: ${user.name} (${user.title})
@@ -558,6 +568,11 @@ Trân trọng cảm ơn Thầy/Cô!`;
                               ✓ Gửi Zalo/Email
                             </span>
                           )}
+                          {user.permissions.canSyncCloudData && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                              ✓ Đồng bộ Cloud & Sao lưu
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -716,7 +731,7 @@ Trân trọng cảm ơn Thầy/Cô!`;
                   </div>
                 </label>
 
-                <label className="flex items-start gap-2 cursor-pointer p-2 rounded-lg hover:bg-white transition-colors sm:col-span-2">
+                <label className="flex items-start gap-2 cursor-pointer p-2 rounded-lg hover:bg-white transition-colors">
                   <input
                     type="checkbox"
                     checked={delCanSendNotice}
@@ -726,6 +741,36 @@ Trân trọng cảm ơn Thầy/Cô!`;
                   <div>
                     <span className="font-semibold text-slate-800 block">Gửi thông báo Zalo / Email phụ huynh</span>
                     <span className="text-[11px] text-slate-500">Được phép sao chép tin nhắn Zalo hoặc gửi email cho phụ huynh</span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2 cursor-pointer p-2 rounded-lg hover:bg-white transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={delCanManageSchedule}
+                    onChange={(e) => setDelCanManageSchedule(e.target.checked)}
+                    className="rounded text-indigo-600 mt-0.5"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-800 block">Quản lý Lịch & Nhắc việc</span>
+                    <span className="text-[11px] text-slate-500">Được phép lên lịch công tác, đánh dấu hoàn thành & nhắc việc</span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2 cursor-pointer p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 hover:bg-amber-50 transition-colors sm:col-span-2">
+                  <input
+                    type="checkbox"
+                    checked={delCanSyncCloudData}
+                    onChange={(e) => setDelCanSyncCloudData(e.target.checked)}
+                    className="rounded text-amber-600 mt-0.5"
+                  />
+                  <div>
+                    <span className="font-bold text-amber-950 block">
+                      Phân quyền Đồng bộ dữ liệu lên Cloud & Sao lưu / Khôi phục cục bộ
+                    </span>
+                    <span className="text-[11px] text-amber-800">
+                      Cho phép tài khoản này thấy và sử dụng nút Đồng bộ dữ liệu lên Cloud Firestore, xuất file sao lưu (.json) và khôi phục dữ liệu cục bộ
+                    </span>
                   </div>
                 </label>
               </div>

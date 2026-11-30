@@ -135,6 +135,13 @@ export const ClassFinanceManager: React.FC<ClassFinanceManagerProps> = ({
     currentUser.role === 'teacher' ||
     currentUser.role === 'super_admin';
 
+  // Quyền Đồng bộ dữ liệu lên Cloud: chỉ hiển thị cho Super Admin, Admin (GVCN) hoặc người được phân quyền canSyncCloudData
+  const canSyncCloudData =
+    currentUser.role === 'super_admin' ||
+    currentUser.role === 'teacher' ||
+    (currentUser.role === 'delegated' &&
+      Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
+
   const activeClassName =
     (currentUser.role !== 'super_admin' && currentUser.assignedClassName) ||
     config.className ||
@@ -550,37 +557,39 @@ ${recentLines.length > 0 ? recentLines.join('\n') : 'Chưa có phát sinh thu/ch
                   </button>
                 )}
 
-                {/* Real-time Cloud & Cross-Tab Sync Indicator + Force Sync Button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onForceSyncFinance) {
-                      onForceSyncFinance();
-                      showToast('Đã đồng bộ dữ liệu tài chính tức thì lên hệ thống!');
-                    }
-                  }}
-                  className={`no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                    syncStatus === 'syncing'
-                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                      : syncStatus === 'error'
-                      ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-                      : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
-                  }`}
-                  title="Bấm để đồng bộ dữ liệu tài chính tức thì lên Cloud & các thiết bị"
-                >
-                  <RefreshCw
-                    className={`w-3 h-3 ${
-                      syncStatus === 'syncing' ? 'animate-spin text-amber-600' : 'text-sky-600'
+                {/* Real-time Cloud & Cross-Tab Sync Indicator + Force Sync Button (Only visible to users with Cloud Sync permission) */}
+                {canSyncCloudData && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onForceSyncFinance) {
+                        onForceSyncFinance();
+                        showToast('Đã đồng bộ dữ liệu tài chính tức thì lên hệ thống!');
+                      }
+                    }}
+                    className={`no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                      syncStatus === 'syncing'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : syncStatus === 'error'
+                        ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                        : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
                     }`}
-                  />
-                  <span>
-                    {syncStatus === 'syncing'
-                      ? 'Đang đồng bộ tức thì...'
-                      : syncStatus === 'error'
-                      ? 'Đồng bộ lại ngay'
-                      : `Đồng bộ tức thì${lastSyncTime ? ` • ${lastSyncTime}` : ''}`}
-                  </span>
-                </button>
+                    title="Bấm để đồng bộ dữ liệu tài chính tức thì lên Cloud & các thiết bị"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${
+                        syncStatus === 'syncing' ? 'animate-spin text-amber-600' : 'text-sky-600'
+                      }`}
+                    />
+                    <span>
+                      {syncStatus === 'syncing'
+                        ? 'Đang đồng bộ tức thì...'
+                        : syncStatus === 'error'
+                        ? 'Đồng bộ lại ngay'
+                        : `Đồng bộ tức thì${lastSyncTime ? ` • ${lastSyncTime}` : ''}`}
+                    </span>
+                  </button>
+                )}
               </div>
               <p className="text-xs text-slate-500 mt-1">
                 Công khai minh bạch các khoản thu - chi quỹ lớp ({config.academicYear}). Kiểm duyệt bởi GVCN:{' '}

@@ -129,6 +129,7 @@ export interface DelegatedPermission {
   canAdjustScores: boolean;  // Điều chỉnh điểm rèn luyện thi đua (thủ công)
   canSendNotice: boolean;    // Gửi thông báo Zalo / Email cho phụ huynh
   canManageSchedule?: boolean; // Lên lịch hoạt động & gửi nhắc việc
+  canSyncCloudData?: boolean;  // Quyền đồng bộ dữ liệu lên Cloud / Sao lưu & khôi phục cục bộ
   groupScope: GroupNumber | 'all'; // Phạm vi tổ được phân công (Tổ 1-4 hoặc Cả lớp)
 }
 

@@ -1346,6 +1346,28 @@ export default function App() {
     }
   };
 
+  // Explicit 1-click Full Cloud Sync (Only for Super Admin, Admin/GVCN, or users with canSyncCloudData permission)
+  const handleForceSyncAllToCloud = async () => {
+    await Promise.all([
+      cloudBatchSaveStudents(students),
+      cloudSaveClassConfig(config),
+      cloudSaveAccessCodes(accessCodes),
+      cloudSaveCriteriaItems(criteria),
+      cloudSaveCategories(categories),
+      cloudBatchSaveScheduledActivities(scheduledActivities),
+      cloudBatchSaveFinanceTransactions(financeTransactions),
+      ...(computeFinanceReportSummaries.length > 0
+        ? [cloudBatchSaveFinanceReportSummaries(computeFinanceReportSummaries)]
+        : []),
+      ...homeroomClasses.map((cls) => cloudSaveHomeroomClass(cls)),
+      ...delegatedUsers.map((delUser) => cloudSaveDelegatedUser(delUser)),
+    ]);
+    setFinanceSyncStatus('synced');
+    setLastFinanceSyncTime(new Date().toLocaleTimeString('vi-VN'));
+    setScheduleSyncStatus('synced');
+    setLastScheduleSyncTime(new Date().toLocaleTimeString('vi-VN'));
+  };
+
   const handleOpenReportForStudent = (studentId: string) => {
     setReportTargetStudentId(studentId);
     setActiveTab('reports');
@@ -1600,8 +1622,10 @@ export default function App() {
 
       {isBackupOpen && (
         <BackupSyncModal
+          currentUser={currentUser}
           onClose={() => setIsBackupOpen(false)}
           onDataRestored={handleDataRestored}
+          onForceSyncAllToCloud={handleForceSyncAllToCloud}
         />
       )}
 
@@ -1613,11 +1637,18 @@ export default function App() {
           </span>
           <div className="flex items-center gap-4 text-[11px] text-slate-400">
             <span>Năm học {config.academicYear} (35 tuần)</span>
-            <span>•</span>
-            <span className="text-emerald-600 font-semibold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-              Đồng bộ dữ liệu thời gian thực (Cloud Firestore)
-            </span>
+            {(currentUser.role === 'super_admin' ||
+              currentUser.role === 'teacher' ||
+              (currentUser.role === 'delegated' &&
+                Boolean(currentUser.delegatedPermissions?.canSyncCloudData))) && (
+              <>
+                <span>•</span>
+                <span className="text-emerald-600 font-semibold flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                  Đồng bộ dữ liệu thời gian thực (Cloud Firestore)
+                </span>
+              </>
+            )}
           </div>
         </div>
       </footer>

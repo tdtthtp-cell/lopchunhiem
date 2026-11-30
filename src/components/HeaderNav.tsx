@@ -81,6 +81,11 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   const isSuperAdmin = currentUser.role === 'super_admin';
   const isTeacher = currentUser.role === 'teacher';
   const isSuperOrTeacher = isSuperAdmin || isTeacher;
+  // Quyền Đồng bộ dữ liệu lên Cloud / Sao lưu cục bộ: chỉ Super Admin, Admin (GVCN) hoặc tài khoản được phân quyền canSyncCloudData mới thấy
+  const canSyncCloudAndBackup =
+    isSuperOrTeacher ||
+    (currentUser.role === 'delegated' &&
+      Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
 
   // Close popover when clicking outside
   useEffect(() => {
@@ -345,15 +350,17 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                   )}
 
                   {/* 3. Role-Scoped Management Functions (Only displayed for authorized roles) */}
-                  {isSuperOrTeacher && (
+                  {(isSuperOrTeacher || canSyncCloudAndBackup) && (
                     <div className="p-2 border-b border-slate-100 space-y-0.5">
                       <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                         {isSuperAdmin
                           ? 'Chức năng Quản trị Đa Lớp'
-                          : `Chức năng Quản lý ${activeShortClass}`}
+                          : isTeacher
+                          ? `Chức năng Quản lý ${activeShortClass}`
+                          : `Chức năng Uỷ quyền (${activeShortClass})`}
                       </div>
 
-                      {onOpenSuperAdminModal && (
+                      {isSuperOrTeacher && onOpenSuperAdminModal && (
                         <button
                           type="button"
                           onClick={() => {
@@ -373,62 +380,68 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          onOpenManageAccessCodes();
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-indigo-50 text-slate-800 hover:text-indigo-900 font-semibold transition-colors text-left"
-                      >
-                        <span className="flex items-center gap-2">
-                          <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
-                          <span>
-                            Mã khóa Cán bộ & Uỷ quyền ({activeShortClass})
-                          </span>
-                        </span>
-                        {delegatedUsers.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold tabular-nums">
-                            {delegatedUsers.length}
-                          </span>
-                        )}
-                      </button>
+                      {isSuperOrTeacher && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsMenuOpen(false);
+                              onOpenManageAccessCodes();
+                            }}
+                            className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-indigo-50 text-slate-800 hover:text-indigo-900 font-semibold transition-colors text-left"
+                          >
+                            <span className="flex items-center gap-2">
+                              <KeyRound className="w-4 h-4 text-indigo-600 shrink-0" />
+                              <span>
+                                Mã khóa Cán bộ & Uỷ quyền ({activeShortClass})
+                              </span>
+                            </span>
+                            {delegatedUsers.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold tabular-nums">
+                                {delegatedUsers.length}
+                              </span>
+                            )}
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          onOpenCriteriaConfig();
-                        }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold transition-colors text-left"
-                      >
-                        <Sliders className="w-4 h-4 text-slate-500 shrink-0" />
-                        <span>Cấu hình tiêu chí chấm điểm</span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsMenuOpen(false);
+                              onOpenCriteriaConfig();
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold transition-colors text-left"
+                          >
+                            <Sliders className="w-4 h-4 text-slate-500 shrink-0" />
+                            <span>Cấu hình tiêu chí chấm điểm</span>
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          onOpenSettings();
-                        }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold transition-colors text-left"
-                      >
-                        <Settings className="w-4 h-4 text-slate-500 shrink-0" />
-                        <span>Cài đặt thông tin lớp {activeShortClass}</span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsMenuOpen(false);
+                              onOpenSettings();
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold transition-colors text-left"
+                          >
+                            <Settings className="w-4 h-4 text-slate-500 shrink-0" />
+                            <span>Cài đặt thông tin lớp {activeShortClass}</span>
+                          </button>
+                        </>
+                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsMenuOpen(false);
-                          onOpenBackup();
-                        }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold transition-colors text-left"
-                      >
-                        <Database className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>Sao lưu & Khôi phục dữ liệu</span>
-                      </button>
+                      {canSyncCloudAndBackup && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsMenuOpen(false);
+                            onOpenBackup();
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 font-semibold transition-colors text-left"
+                        >
+                          <Database className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>Đồng bộ Cloud & Sao lưu cục bộ</span>
+                        </button>
+                      )}
                     </div>
                   )}
 
