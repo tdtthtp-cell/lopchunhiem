@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import confetti from 'canvas-confetti';
 import {
   Student,
@@ -19,6 +19,7 @@ import {
 import {
   loadStoredData,
   saveToStorage,
+  subscribeToCrossTabSync,
   reconcileHomeroomClassesWithStudents,
   reconcileFinanceTransactionsWithStudents,
   DEFAULT_ACCESS_CODES,
@@ -61,13 +62,17 @@ import {
   cloudSaveDelegatedUser,
   cloudDeleteDelegatedUser,
   cloudSaveScheduledActivity,
+  cloudBatchSaveScheduledActivities,
   cloudDeleteScheduledActivity,
   cloudBatchDeleteScheduledActivities,
   cloudSaveHomeroomClass,
   cloudDeleteHomeroomClass,
   cloudSaveFinanceTransaction,
+  cloudBatchSaveFinanceTransactions,
   cloudDeleteFinanceTransaction,
   cloudBatchDeleteFinanceTransactions,
+  cloudBatchSaveFinanceReportSummaries,
+  FinanceReportSummary,
 } from './services/cloudSync';
 import { auth, onAuthStateChanged, SUPER_ADMIN_EMAIL } from './firebase';
 import { HeaderNav } from './components/HeaderNav';
@@ -107,6 +112,27 @@ export default function App() {
   );
   const [financeTransactions, setFinanceTransactions] = useState<FinanceTransaction[]>(
     initial.financeTransactions || DEFAULT_FINANCE_TRANSACTIONS
+  );
+  const [financeSyncStatus, setFinanceSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('synced');
+  const [lastFinanceSyncTime, setLastFinanceSyncTime] = useState<string>(() =>
+    new Date().toLocaleTimeString('vi-VN')
+  );
+  const deletedFinanceIdsRef = useRef<Set<string>>(new Set());
+  const pendingOrLocalFinanceMapRef = useRef<Map<string, FinanceTransaction>>(
+    new Map(
+      (initial.financeTransactions || []).map((tx) => [tx.id, tx])
+    )
+  );
+
+  const [scheduleSyncStatus, setScheduleSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('synced');
+  const [lastScheduleSyncTime, setLastScheduleSyncTime] = useState<string>(() =>
+    new Date().toLocaleTimeString('vi-VN')
+  );
+  const deletedScheduleIdsRef = useRef<Set<string>>(new Set());
+  const pendingOrLocalScheduleMapRef = useRef<Map<string, ScheduledActivity>>(
+    new Map(
+      (initial.scheduledActivities || DEFAULT_SCHEDULED_ACTIVITIES).map((act) => [act.id, act])
+    )
   );
 
   // App navigation and current role: Mặc định mở ứng dụng là khoá phân quyền
@@ -221,10 +247,84 @@ export default function App() {
       }
     });
 
-    const unsubScheduled = subscribeToScheduledActivities((cloudScheduled) => {
+    const unsubScheduled = subscribeToScheduledActivities((cloudScheduled, fromCache) => {
       if (cloudScheduled) {
-        setScheduledActivities(cloudScheduled);
-        saveToStorage('SCHEDULED_ACTIVITIES', cloudScheduled);
+        const cloudMap = new Map<string, ScheduledActivity>();
+        for (const act of cloudScheduled) {
+          if (act && act.id && !deletedScheduleIdsRef.current.has(act.id)) {
+            cloudMap.set(act.id, act);
+          }
+        }
+
+        // Load any local scheduled activities from localStorage if not deleted
+        try {
+          const rawLocal = localStorage.getItem('thidua_scheduled_activities_v1');
+          if (rawLocal) {
+            const parsedLocal = JSON.parse(rawLocal) as ScheduledActivity[];
+            for (const lact of parsedLocal) {
+              if (
+                lact &&
+                lact.id &&
+                !deletedScheduleIdsRef.current.has(lact.id) &&
+                !cloudMap.has(lact.id) &&
+                !pendingOrLocalScheduleMapRef.current.has(lact.id)
+              ) {
+                pendingOrLocalScheduleMapRef.current.set(lact.id, lact);
+              }
+            }
+          }
+        } catch {
+          // ignore parse error
+        }
+
+        // If both cloud and pending map are empty and not manually cleared, seed DEFAULT_SCHEDULED_ACTIVITIES
+        if (
+          cloudMap.size === 0 &&
+          pendingOrLocalScheduleMapRef.current.size === 0 &&
+          localStorage.getItem('thidua_schedule_manually_cleared_v1') !== 'true'
+        ) {
+          for (const defAct of DEFAULT_SCHEDULED_ACTIVITIES) {
+            if (!deletedScheduleIdsRef.current.has(defAct.id)) {
+              pendingOrLocalScheduleMapRef.current.set(defAct.id, defAct);
+            }
+          }
+        }
+
+        const toPushToCloud: ScheduledActivity[] = [];
+        pendingOrLocalScheduleMapRef.current.forEach((localAct, localId) => {
+          if (deletedScheduleIdsRef.current.has(localId)) {
+            pendingOrLocalScheduleMapRef.current.delete(localId);
+            return;
+          }
+          const cloudAct = cloudMap.get(localId);
+          if (cloudAct) {
+            const cloudTime = cloudAct.lastRemindedAt || cloudAct.createdAt || '';
+            const localTime = localAct.lastRemindedAt || localAct.createdAt || '';
+            const statusDiff = cloudAct.status !== localAct.status;
+            if (localTime > cloudTime || statusDiff) {
+              cloudMap.set(localId, localAct);
+              toPushToCloud.push(localAct);
+            } else if (!fromCache) {
+              pendingOrLocalScheduleMapRef.current.delete(localId);
+            }
+          } else {
+            // Not in Cloud yet — preserve local schedule item and push to Cloud immediately
+            cloudMap.set(localId, localAct);
+            toPushToCloud.push(localAct);
+          }
+        });
+
+        const mergedList = Array.from(cloudMap.values());
+        setScheduledActivities(mergedList);
+        saveToStorage('SCHEDULED_ACTIVITIES', mergedList, false);
+        setScheduleSyncStatus('synced');
+        setLastScheduleSyncTime(new Date().toLocaleTimeString('vi-VN'));
+
+        if (toPushToCloud.length > 0) {
+          cloudBatchSaveScheduledActivities(toPushToCloud).catch((err) => {
+            console.error('Error pushing scheduled activities to Firestore:', err);
+          });
+        }
       }
     });
 
@@ -235,17 +335,109 @@ export default function App() {
       }
     });
 
-    const unsubFinance = subscribeToFinanceTransactions((cloudFinance) => {
+    const unsubFinance = subscribeToFinanceTransactions((cloudFinance, fromCache) => {
       if (cloudFinance) {
-        const { transactions: reconciled, changedTransactions } =
-          reconcileFinanceTransactionsWithStudents(cloudFinance);
-        setFinanceTransactions(reconciled);
-        saveToStorage('FINANCE_TRANSACTIONS', reconciled);
-        if (changedTransactions.length > 0) {
-          changedTransactions.forEach((tx) => {
-            cloudSaveFinanceTransaction(tx).catch(console.error);
-          });
+        // 1. Strip any legacy sample transactions and delete them from Cloud
+        const {
+          transactions: cleanedCloud,
+          changedTransactions,
+          removedSampleIds,
+        } = reconcileFinanceTransactionsWithStudents(cloudFinance);
+
+        if (removedSampleIds.length > 0) {
+          cloudBatchDeleteFinanceTransactions(removedSampleIds).catch(console.error);
         }
+
+        // 2. Filter out locally deleted transaction IDs
+        const cloudMap = new Map<string, FinanceTransaction>();
+        for (const tx of cleanedCloud) {
+          if (!deletedFinanceIdsRef.current.has(tx.id)) {
+            cloudMap.set(tx.id, tx);
+          }
+        }
+
+        // 3. Also load any latest localStorage transactions into pendingOrLocalFinanceMapRef if not deleted
+        try {
+          const rawLocal = localStorage.getItem('thidua_finance_transactions_v1');
+          if (rawLocal) {
+            const parsedLocal = JSON.parse(rawLocal) as FinanceTransaction[];
+            const { transactions: cleanedLocal } =
+              reconcileFinanceTransactionsWithStudents(parsedLocal);
+            for (const ltx of cleanedLocal) {
+              if (
+                !deletedFinanceIdsRef.current.has(ltx.id) &&
+                !cloudMap.has(ltx.id) &&
+                !pendingOrLocalFinanceMapRef.current.has(ltx.id)
+              ) {
+                pendingOrLocalFinanceMapRef.current.set(ltx.id, ltx);
+              }
+            }
+          }
+        } catch {
+          // ignore parse error
+        }
+
+        // 4. Reconcile pending/local transactions with Cloud snapshot
+        // Note: Push unsynced local transactions unconditionally (do not wait for !fromCache because an empty server collection only fires onSnapshot once with fromCache=true)
+        const toPushToCloud: FinanceTransaction[] = [];
+        pendingOrLocalFinanceMapRef.current.forEach((localTx, localId) => {
+          if (deletedFinanceIdsRef.current.has(localId)) {
+            pendingOrLocalFinanceMapRef.current.delete(localId);
+            return;
+          }
+          const cloudTx = cloudMap.get(localId);
+          if (cloudTx) {
+            const cloudTime = cloudTx.updatedAt || cloudTx.createdAt || '';
+            const localTime = localTx.updatedAt || localTx.createdAt || '';
+            if (localTime > cloudTime) {
+              cloudMap.set(localId, localTx);
+              toPushToCloud.push(localTx);
+            } else if (!fromCache) {
+              // Confirmed on Cloud server! Remove from pending map so future remote deletes work
+              pendingOrLocalFinanceMapRef.current.delete(localId);
+            }
+          } else {
+            // Not in Cloud yet — preserve local transaction and push to Cloud immediately
+            cloudMap.set(localId, localTx);
+            toPushToCloud.push(localTx);
+          }
+        });
+
+        const mergedList = Array.from(cloudMap.values()).sort((a, b) => {
+          if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+          return a.createdAt > b.createdAt ? -1 : 1;
+        });
+
+        setFinanceTransactions(mergedList);
+        saveToStorage('FINANCE_TRANSACTIONS', mergedList, false);
+        setFinanceSyncStatus('synced');
+        setLastFinanceSyncTime(new Date().toLocaleTimeString('vi-VN'));
+
+        const allUpdatesToCloud = [...toPushToCloud, ...changedTransactions];
+        if (allUpdatesToCloud.length > 0) {
+          cloudBatchSaveFinanceTransactions(allUpdatesToCloud).catch(console.error);
+        }
+      }
+    });
+
+    // Instant cross-tab synchronization via BroadcastChannel & storage event
+    const unsubCrossTab = subscribeToCrossTabSync((key, data) => {
+      if (key === 'FINANCE_TRANSACTIONS' && Array.isArray(data)) {
+        setFinanceTransactions(data as FinanceTransaction[]);
+        setFinanceSyncStatus('synced');
+        setLastFinanceSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      } else if (key === 'SCHEDULED_ACTIVITIES' && Array.isArray(data)) {
+        setScheduledActivities(data as ScheduledActivity[]);
+        setScheduleSyncStatus('synced');
+        setLastScheduleSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      } else if (key === 'HOMEROOM_CLASSES' && Array.isArray(data)) {
+        setHomeroomClasses(data as HomeroomClass[]);
+      } else if (key === 'STUDENTS' && Array.isArray(data)) {
+        setStudents(data as Student[]);
+      } else if (key === 'LOGS' && Array.isArray(data)) {
+        setLogs(data as DailyLogEntry[]);
+      } else if (key === 'CONFIG' && data && typeof data === 'object') {
+        setConfig(data as ClassConfig);
       }
     });
 
@@ -263,6 +455,7 @@ export default function App() {
       unsubScheduled();
       unsubHomeroomClasses();
       unsubFinance();
+      unsubCrossTab();
     };
   }, []);
 
@@ -281,6 +474,64 @@ export default function App() {
       });
     }
   }, [students, homeroomClasses]);
+
+  // Helper to compute per-class FinanceReportSummary documents and push them to finance_reports in Firestore
+  const computeFinanceReportSummaries = useMemo((): FinanceReportSummary[] => {
+    const nowIso = new Date().toISOString();
+    return homeroomClasses.map((cls) => {
+      const classTxs = financeTransactions.filter(
+        (t) => (t.className || 'Lớp 10A3') === cls.className
+      );
+      let totalIncome = 0;
+      let totalExpense = 0;
+      let incomeCount = 0;
+      let expenseCount = 0;
+      for (const tx of classTxs) {
+        if (tx.type === 'income') {
+          totalIncome += Number(tx.amount) || 0;
+          incomeCount += 1;
+        } else {
+          totalExpense += Number(tx.amount) || 0;
+          expenseCount += 1;
+        }
+      }
+      const classSt = students.filter(
+        (s) => (s.className || 'Lớp 10A3') === cls.className
+      );
+      const treasurerSt = classSt.find((s) => s.role === 'Thủ quỹ');
+      const monitorSt = classSt.find((s) => s.role === 'Lớp trưởng');
+
+      return {
+        id: cls.id || `report_${cls.className.replace(/\s+/g, '_').toLowerCase()}`,
+        className: cls.className,
+        academicYear: cls.academicYear || config.academicYear,
+        homeroomTeacher: cls.homeroomTeacher || config.homeroomTeacher,
+        treasurerName:
+          treasurerSt?.fullName ||
+          cls.officers?.treasurerName ||
+          'Chưa chỉ định',
+        monitorName:
+          monitorSt?.fullName ||
+          cls.officers?.monitorName ||
+          'Chưa chỉ định',
+        totalIncome,
+        totalExpense,
+        currentBalance: totalIncome - totalExpense,
+        transactionCount: classTxs.length,
+        incomeCount,
+        expenseCount,
+        updatedAt: nowIso,
+      };
+    });
+  }, [homeroomClasses, financeTransactions, students, config.academicYear, config.homeroomTeacher]);
+
+  // Sync live per-class Financial Report Summaries to Cloud Firestore (finance_reports collection)
+  useEffect(() => {
+    if (computeFinanceReportSummaries.length === 0) return;
+    cloudBatchSaveFinanceReportSummaries(computeFinanceReportSummaries).catch((err) => {
+      console.error('Error syncing finance report summaries to Firestore:', err);
+    });
+  }, [computeFinanceReportSummaries]);
 
   // Students belonging to the currently active homeroom class (legacy records default to 'Lớp 10A3')
   const currentClassStudents = useMemo(() => {
@@ -522,8 +773,12 @@ export default function App() {
     cloudDeleteDelegatedUser(userId).catch(console.error);
   };
 
-  // Scheduled Activities handlers
+  // Scheduled Activities handlers — Instant Real-time Sync to Firestore
   const handleSaveScheduledActivity = (activity: ScheduledActivity) => {
+    deletedScheduleIdsRef.current.delete(activity.id);
+    pendingOrLocalScheduleMapRef.current.set(activity.id, activity);
+    localStorage.removeItem('thidua_schedule_manually_cleared_v1');
+    setScheduleSyncStatus('syncing');
     setScheduledActivities((prev) => {
       const exists = prev.some((a) => a.id === activity.id);
       const updated = exists
@@ -532,60 +787,170 @@ export default function App() {
       saveToStorage('SCHEDULED_ACTIVITIES', updated);
       return updated;
     });
-    cloudSaveScheduledActivity(activity).catch(console.error);
+    cloudSaveScheduledActivity(activity)
+      .then(() => {
+        setScheduleSyncStatus('synced');
+        setLastScheduleSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      })
+      .catch((err) => {
+        console.error('Error syncing scheduled activity:', err);
+        setScheduleSyncStatus('error');
+      });
   };
 
   const handleDeleteScheduledActivity = (activityId: string) => {
+    deletedScheduleIdsRef.current.add(activityId);
+    pendingOrLocalScheduleMapRef.current.delete(activityId);
+    setScheduleSyncStatus('syncing');
     setScheduledActivities((prev) => {
       const updated = prev.filter((a) => a.id !== activityId);
+      if (updated.length === 0) {
+        localStorage.setItem('thidua_schedule_manually_cleared_v1', 'true');
+      }
       saveToStorage('SCHEDULED_ACTIVITIES', updated);
       return updated;
     });
-    cloudDeleteScheduledActivity(activityId).catch(console.error);
+    cloudDeleteScheduledActivity(activityId)
+      .then(() => {
+        setScheduleSyncStatus('synced');
+        setLastScheduleSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      })
+      .catch((err) => {
+        console.error('Error deleting scheduled activity:', err);
+        setScheduleSyncStatus('error');
+      });
   };
 
   const handleBatchDeleteScheduledActivities = (activityIds: string[]) => {
     if (activityIds.length === 0) return;
+    activityIds.forEach((id) => {
+      deletedScheduleIdsRef.current.add(id);
+      pendingOrLocalScheduleMapRef.current.delete(id);
+    });
+    setScheduleSyncStatus('syncing');
     const idSet = new Set(activityIds);
     setScheduledActivities((prev) => {
       const updated = prev.filter((a) => !idSet.has(a.id));
+      if (updated.length === 0) {
+        localStorage.setItem('thidua_schedule_manually_cleared_v1', 'true');
+      }
       saveToStorage('SCHEDULED_ACTIVITIES', updated);
       return updated;
     });
-    cloudBatchDeleteScheduledActivities(activityIds).catch(console.error);
+    cloudBatchDeleteScheduledActivities(activityIds)
+      .then(() => {
+        setScheduleSyncStatus('synced');
+        setLastScheduleSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      })
+      .catch((err) => {
+        console.error('Error batch deleting scheduled activities:', err);
+        setScheduleSyncStatus('error');
+      });
   };
 
-  // Finance Transactions handlers (Treasurer / GVCN)
+  const handleForceSyncSchedule = async () => {
+    setScheduleSyncStatus('syncing');
+    try {
+      await cloudBatchSaveScheduledActivities(scheduledActivities);
+      saveToStorage('SCHEDULED_ACTIVITIES', scheduledActivities);
+      setScheduleSyncStatus('synced');
+      setLastScheduleSyncTime(new Date().toLocaleTimeString('vi-VN'));
+    } catch (err) {
+      console.error('Force sync schedule error:', err);
+      setScheduleSyncStatus('error');
+    }
+  };
+
+  // Finance Transactions handlers (Treasurer / GVCN) — Instant Real-time Sync
   const handleSaveFinanceTransaction = (tx: FinanceTransaction) => {
+    deletedFinanceIdsRef.current.delete(tx.id);
+    pendingOrLocalFinanceMapRef.current.set(tx.id, tx);
+    setFinanceSyncStatus('syncing');
     setFinanceTransactions((prev) => {
       const exists = prev.some((item) => item.id === tx.id);
       const updated = exists
         ? prev.map((item) => (item.id === tx.id ? tx : item))
         : [tx, ...prev];
+      updated.sort((a, b) => {
+        if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+        return a.createdAt > b.createdAt ? -1 : 1;
+      });
       saveToStorage('FINANCE_TRANSACTIONS', updated);
       return updated;
     });
-    cloudSaveFinanceTransaction(tx).catch(console.error);
+    cloudSaveFinanceTransaction(tx)
+      .then(() => {
+        setFinanceSyncStatus('synced');
+        setLastFinanceSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      })
+      .catch((err) => {
+        console.error('Error syncing finance transaction:', err);
+        setFinanceSyncStatus('error');
+      });
   };
 
   const handleDeleteFinanceTransaction = (txId: string) => {
+    deletedFinanceIdsRef.current.add(txId);
+    pendingOrLocalFinanceMapRef.current.delete(txId);
+    setFinanceSyncStatus('syncing');
     setFinanceTransactions((prev) => {
       const updated = prev.filter((item) => item.id !== txId);
       saveToStorage('FINANCE_TRANSACTIONS', updated);
       return updated;
     });
-    cloudDeleteFinanceTransaction(txId).catch(console.error);
+    cloudDeleteFinanceTransaction(txId)
+      .then(() => {
+        setFinanceSyncStatus('synced');
+        setLastFinanceSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      })
+      .catch((err) => {
+        console.error('Error deleting finance transaction:', err);
+        setFinanceSyncStatus('error');
+      });
   };
 
   const handleBatchDeleteFinanceTransactions = (txIds: string[]) => {
     if (txIds.length === 0) return;
+    txIds.forEach((id) => {
+      deletedFinanceIdsRef.current.add(id);
+      pendingOrLocalFinanceMapRef.current.delete(id);
+    });
+    setFinanceSyncStatus('syncing');
     const idSet = new Set(txIds);
     setFinanceTransactions((prev) => {
       const updated = prev.filter((item) => !idSet.has(item.id));
       saveToStorage('FINANCE_TRANSACTIONS', updated);
       return updated;
     });
-    cloudBatchDeleteFinanceTransactions(txIds).catch(console.error);
+    cloudBatchDeleteFinanceTransactions(txIds)
+      .then(() => {
+        setFinanceSyncStatus('synced');
+        setLastFinanceSyncTime(new Date().toLocaleTimeString('vi-VN'));
+      })
+      .catch((err) => {
+        console.error('Error batch deleting finance transactions:', err);
+        setFinanceSyncStatus('error');
+      });
+  };
+
+  const handleForceSyncFinance = async () => {
+    setFinanceSyncStatus('syncing');
+    try {
+      await cloudBatchSaveFinanceTransactions(financeTransactions);
+      if (computeFinanceReportSummaries.length > 0) {
+        await cloudBatchSaveFinanceReportSummaries(computeFinanceReportSummaries);
+      }
+      const currentCls = homeroomClasses.find((c) => c.className === config.className);
+      if (currentCls) {
+        await cloudSaveHomeroomClass(currentCls);
+      }
+      saveToStorage('FINANCE_TRANSACTIONS', financeTransactions);
+      setFinanceSyncStatus('synced');
+      setLastFinanceSyncTime(new Date().toLocaleTimeString('vi-VN'));
+    } catch (err) {
+      console.error('Force sync finance error:', err);
+      setFinanceSyncStatus('error');
+    }
   };
 
   // Handlers for Logs (Synced to Cloud)
@@ -960,6 +1325,10 @@ export default function App() {
     setConfig(refreshed.config);
     setNotifications(refreshed.notifications);
     setAccessCodes(refreshed.accessCodes || DEFAULT_ACCESS_CODES);
+    setDelegatedUsers(refreshed.delegatedUsers || DEFAULT_DELEGATED_USERS);
+    setScheduledActivities(refreshed.scheduledActivities || DEFAULT_SCHEDULED_ACTIVITIES);
+    setHomeroomClasses(refreshed.homeroomClasses || DEFAULT_HOMEROOM_CLASSES);
+    setFinanceTransactions(refreshed.financeTransactions || DEFAULT_FINANCE_TRANSACTIONS);
 
     // Push restored data to cloud
     cloudBatchSaveStudents(refreshed.students);
@@ -967,6 +1336,14 @@ export default function App() {
     cloudSaveAccessCodes(refreshed.accessCodes || DEFAULT_ACCESS_CODES);
     cloudSaveCriteriaItems(refreshed.criteria);
     cloudSaveCategories(refreshed.categories);
+    cloudBatchSaveScheduledActivities(refreshed.scheduledActivities || DEFAULT_SCHEDULED_ACTIVITIES);
+    cloudBatchSaveFinanceTransactions(refreshed.financeTransactions || DEFAULT_FINANCE_TRANSACTIONS);
+    for (const cls of refreshed.homeroomClasses || DEFAULT_HOMEROOM_CLASSES) {
+      cloudSaveHomeroomClass(cls);
+    }
+    for (const delUser of refreshed.delegatedUsers || DEFAULT_DELEGATED_USERS) {
+      cloudSaveDelegatedUser(delUser);
+    }
   };
 
   const handleOpenReportForStudent = (studentId: string) => {
@@ -1044,6 +1421,9 @@ export default function App() {
             onSaveActivity={handleSaveScheduledActivity}
             onDeleteActivity={handleDeleteScheduledActivity}
             onBatchDeleteActivities={handleBatchDeleteScheduledActivities}
+            syncStatus={scheduleSyncStatus}
+            lastSyncTime={lastScheduleSyncTime}
+            onForceSyncSchedule={handleForceSyncSchedule}
             onRecordNotification={(rec) => {
               const fullRec: NotificationRecord = {
                 ...rec,
@@ -1107,6 +1487,9 @@ export default function App() {
             onBatchDeleteTransactions={handleBatchDeleteFinanceTransactions}
             onRequestRoleChange={handleRequestRoleChange}
             onUpdateTreasurerName={handleUpdateTreasurerName}
+            syncStatus={financeSyncStatus}
+            lastSyncTime={lastFinanceSyncTime}
+            onForceSyncFinance={handleForceSyncFinance}
           />
         )}
 

@@ -224,6 +224,27 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "className", "type", "amount", "category", "title", "date"]
+    },
+    "FinanceReportSummary": {
+      "title": "FinanceReportSummary",
+      "description": "Tổng hợp Báo cáo Tài chính của Thủ quỹ theo từng lớp chủ nhiệm",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "className": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "treasurerName": { "type": "string" },
+        "monitorName": { "type": "string" },
+        "homeroomTeacher": { "type": "string" },
+        "totalIncome": { "type": "number" },
+        "totalExpense": { "type": "number" },
+        "currentBalance": { "type": "number" },
+        "incomeCount": { "type": "number" },
+        "expenseCount": { "type": "number" },
+        "transactionCount": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "className", "treasurerName", "currentBalance", "updatedAt"]
     }
   },
   "firestore": {
@@ -274,6 +295,10 @@
     "/finance_transactions/{txId}": {
       "schema": "FinanceTransaction",
       "description": "Sổ thu chi quỹ lớp và báo cáo tài chính của Thủ quỹ"
+    },
+    "/finance_reports/{reportId}": {
+      "schema": "FinanceReportSummary",
+      "description": "Báo cáo tổng hợp tài chính từng lớp chủ nhiệm"
     }
   }
 }

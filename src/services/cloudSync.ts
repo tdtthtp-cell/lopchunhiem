@@ -34,7 +34,7 @@ import {
   DEFAULT_DELEGATED_USERS,
   DEFAULT_SCHEDULED_ACTIVITIES,
   DEFAULT_HOMEROOM_CLASSES,
-  DEFAULT_FINANCE_TRANSACTIONS,
+  LEGACY_SAMPLE_FINANCE_IDS,
 } from '../utils/storage';
 
 // Collection and Document paths
@@ -52,7 +52,29 @@ const PATHS = {
   SCHEDULED_ACTIVITIES: 'scheduled_activities',
   HOMEROOM_CLASSES: 'homeroom_classes',
   FINANCE_TRANSACTIONS: 'finance_transactions',
+  FINANCE_REPORTS: 'finance_reports',
 };
+
+export interface FinanceReportSummary {
+  id: string;
+  className: string;
+  academicYear: string;
+  treasurerName: string;
+  monitorName: string;
+  homeroomTeacher: string;
+  totalIncome: number;
+  totalExpense: number;
+  currentBalance: number;
+  incomeCount: number;
+  expenseCount: number;
+  transactionCount: number;
+  updatedAt: string;
+}
+
+// Helper to strip undefined fields before writing to Firestore (Firestore throws on undefined values)
+function sanitizeForFirestore<T>(obj: T): T {
+  return JSON.parse(JSON.stringify(obj)) as T;
+}
 
 // Check and seed initial data if Firestore database is empty
 export async function initializeCloudDatabaseIfNeeded() {
@@ -102,17 +124,12 @@ export async function initializeCloudDatabaseIfNeeded() {
 
       // Seed Scheduled Activities
       for (const sa of DEFAULT_SCHEDULED_ACTIVITIES) {
-        batch.set(doc(db, PATHS.SCHEDULED_ACTIVITIES, sa.id), sa);
+        batch.set(doc(db, PATHS.SCHEDULED_ACTIVITIES, sa.id), sanitizeForFirestore(sa));
       }
 
       // Seed Homeroom Classes
       for (const hc of DEFAULT_HOMEROOM_CLASSES) {
-        batch.set(doc(db, PATHS.HOMEROOM_CLASSES, hc.id), hc);
-      }
-
-      // Seed Finance Transactions
-      for (const ft of DEFAULT_FINANCE_TRANSACTIONS) {
-        batch.set(doc(db, PATHS.FINANCE_TRANSACTIONS, ft.id), ft);
+        batch.set(doc(db, PATHS.HOMEROOM_CLASSES, hc.id), sanitizeForFirestore(hc));
       }
 
       await batch.commit();
@@ -123,19 +140,56 @@ export async function initializeCloudDatabaseIfNeeded() {
         if (delSnap.empty) {
           const b = writeBatch(db);
           for (const du of DEFAULT_DELEGATED_USERS) {
-            b.set(doc(db, PATHS.DELEGATED_USERS, du.id), du);
+            b.set(doc(db, PATHS.DELEGATED_USERS, du.id), sanitizeForFirestore(du));
           }
           b.commit().catch(console.error);
         }
       }).catch(console.error);
 
-      // Check if scheduled activities need initial seed (only if never initialized in localStorage)
+      // Sync scheduled_activities from localStorage (or defaults if empty) to Cloud Firestore
       getDocs(collection(db, PATHS.SCHEDULED_ACTIVITIES)).then((schedSnap) => {
-        if (schedSnap.empty && !localStorage.getItem('thidua_scheduled_activities_v1')) {
-          const b = writeBatch(db);
-          for (const sa of DEFAULT_SCHEDULED_ACTIVITIES) {
-            b.set(doc(db, PATHS.SCHEDULED_ACTIVITIES, sa.id), sa);
+        const b = writeBatch(db);
+        let hasOps = false;
+        const existingCloudIds = new Set<string>();
+        schedSnap.forEach((docSnap) => {
+          existingCloudIds.add(docSnap.id);
+        });
+
+        let localList: ScheduledActivity[] = [];
+        try {
+          const rawLocal = localStorage.getItem('thidua_scheduled_activities_v1');
+          if (rawLocal) {
+            const parsed = JSON.parse(rawLocal) as ScheduledActivity[];
+            if (Array.isArray(parsed)) {
+              localList = parsed;
+            }
           }
+        } catch {
+          // ignore parse error
+        }
+
+        const manuallyCleared =
+          localStorage.getItem('thidua_schedule_manually_cleared_v1') === 'true';
+
+        if (schedSnap.empty && localList.length === 0 && !manuallyCleared) {
+          localList = DEFAULT_SCHEDULED_ACTIVITIES;
+          localStorage.setItem(
+            'thidua_scheduled_activities_v1',
+            JSON.stringify(DEFAULT_SCHEDULED_ACTIVITIES)
+          );
+        }
+
+        for (const sa of localList) {
+          if (sa && sa.id && !existingCloudIds.has(sa.id)) {
+            b.set(
+              doc(db, PATHS.SCHEDULED_ACTIVITIES, sa.id),
+              sanitizeForFirestore(sa)
+            );
+            hasOps = true;
+          }
+        }
+
+        if (hasOps) {
           b.commit().catch(console.error);
         }
       }).catch(console.error);
@@ -145,19 +199,53 @@ export async function initializeCloudDatabaseIfNeeded() {
         if (clsSnap.empty) {
           const b = writeBatch(db);
           for (const hc of DEFAULT_HOMEROOM_CLASSES) {
-            b.set(doc(db, PATHS.HOMEROOM_CLASSES, hc.id), hc);
+            b.set(doc(db, PATHS.HOMEROOM_CLASSES, hc.id), sanitizeForFirestore(hc));
           }
           b.commit().catch(console.error);
         }
       }).catch(console.error);
 
-      // Check if finance transactions need initial seed (only if never initialized in localStorage)
+      // Purge legacy sample finance transactions from Cloud and push any real local finance transactions
       getDocs(collection(db, PATHS.FINANCE_TRANSACTIONS)).then((finSnap) => {
-        if (finSnap.empty && !localStorage.getItem('thidua_finance_transactions_v1')) {
-          const b = writeBatch(db);
-          for (const ft of DEFAULT_FINANCE_TRANSACTIONS) {
-            b.set(doc(db, PATHS.FINANCE_TRANSACTIONS, ft.id), ft);
+        const b = writeBatch(db);
+        let hasOps = false;
+        const existingCloudIds = new Set<string>();
+
+        finSnap.forEach((docSnap) => {
+          if (LEGACY_SAMPLE_FINANCE_IDS.has(docSnap.id)) {
+            b.delete(doc(db, PATHS.FINANCE_TRANSACTIONS, docSnap.id));
+            hasOps = true;
+          } else {
+            existingCloudIds.add(docSnap.id);
           }
+        });
+
+        try {
+          const rawLocal = localStorage.getItem('thidua_finance_transactions_v1');
+          if (rawLocal) {
+            const parsed = JSON.parse(rawLocal) as FinanceTransaction[];
+            if (Array.isArray(parsed)) {
+              for (const ft of parsed) {
+                if (
+                  ft &&
+                  ft.id &&
+                  !LEGACY_SAMPLE_FINANCE_IDS.has(ft.id) &&
+                  !existingCloudIds.has(ft.id)
+                ) {
+                  b.set(
+                    doc(db, PATHS.FINANCE_TRANSACTIONS, ft.id),
+                    sanitizeForFirestore(ft)
+                  );
+                  hasOps = true;
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore parse error
+        }
+
+        if (hasOps) {
           b.commit().catch(console.error);
         }
       }).catch(console.error);
@@ -329,7 +417,7 @@ export function subscribeToNotifications(callback: (notifs: NotificationRecord[]
 // --- WRITE MUTATION FUNCTIONS (Synced to Cloud) ---
 
 export async function cloudSaveStudent(student: Student) {
-  await setDoc(doc(db, PATHS.STUDENTS, student.id), student);
+  await setDoc(doc(db, PATHS.STUDENTS, student.id), sanitizeForFirestore(student));
 }
 
 export async function cloudDeleteStudent(studentId: string) {
@@ -355,14 +443,14 @@ export async function cloudBatchSaveStudents(students: Student[]) {
   for (const chunk of chunks) {
     const batch = writeBatch(db);
     for (const st of chunk) {
-      batch.set(doc(db, PATHS.STUDENTS, st.id), st);
+      batch.set(doc(db, PATHS.STUDENTS, st.id), sanitizeForFirestore(st));
     }
     await batch.commit();
   }
 }
 
 export async function cloudSaveDailyLog(log: DailyLogEntry) {
-  await setDoc(doc(db, PATHS.DAILY_LOGS, log.id), log);
+  await setDoc(doc(db, PATHS.DAILY_LOGS, log.id), sanitizeForFirestore(log));
 }
 
 export async function cloudDeleteDailyLog(logId: string) {
@@ -370,7 +458,7 @@ export async function cloudDeleteDailyLog(logId: string) {
 }
 
 export async function cloudSaveManualAdjustment(adj: ManualScoreAdjustment) {
-  await setDoc(doc(db, PATHS.MANUAL_ADJUSTMENTS, adj.id), adj);
+  await setDoc(doc(db, PATHS.MANUAL_ADJUSTMENTS, adj.id), sanitizeForFirestore(adj));
 }
 
 export async function cloudDeleteManualAdjustment(adjId: string) {
@@ -378,17 +466,17 @@ export async function cloudDeleteManualAdjustment(adjId: string) {
 }
 
 export async function cloudSaveClassConfig(config: ClassConfig) {
-  await setDoc(doc(db, PATHS.SETTINGS, PATHS.CONFIG_DOC), config);
+  await setDoc(doc(db, PATHS.SETTINGS, PATHS.CONFIG_DOC), sanitizeForFirestore(config));
 }
 
 export async function cloudSaveAccessCodes(codes: AccessCodesConfig) {
-  await setDoc(doc(db, PATHS.SETTINGS, PATHS.ACCESS_CODES_DOC), codes);
+  await setDoc(doc(db, PATHS.SETTINGS, PATHS.ACCESS_CODES_DOC), sanitizeForFirestore(codes));
 }
 
 export async function cloudSaveCriteriaItems(items: CriteriaItem[]) {
   const batch = writeBatch(db);
   for (const it of items) {
-    batch.set(doc(db, PATHS.CRITERIA_ITEMS, it.id), it);
+    batch.set(doc(db, PATHS.CRITERIA_ITEMS, it.id), sanitizeForFirestore(it));
   }
   await batch.commit();
 }
@@ -396,13 +484,13 @@ export async function cloudSaveCriteriaItems(items: CriteriaItem[]) {
 export async function cloudSaveCategories(cats: CriteriaCategory[]) {
   const batch = writeBatch(db);
   for (const c of cats) {
-    batch.set(doc(db, PATHS.CRITERIA_CATEGORIES, c.id), c);
+    batch.set(doc(db, PATHS.CRITERIA_CATEGORIES, c.id), sanitizeForFirestore(c));
   }
   await batch.commit();
 }
 
 export async function cloudSaveNotification(notif: NotificationRecord) {
-  await setDoc(doc(db, PATHS.NOTIFICATIONS, notif.id), notif);
+  await setDoc(doc(db, PATHS.NOTIFICATIONS, notif.id), sanitizeForFirestore(notif));
 }
 
 // Subscribe to Realtime Delegated Users
@@ -424,7 +512,7 @@ export function subscribeToDelegatedUsers(callback: (users: DelegatedUser[]) => 
 }
 
 export async function cloudSaveDelegatedUser(user: DelegatedUser) {
-  await setDoc(doc(db, PATHS.DELEGATED_USERS, user.id), user);
+  await setDoc(doc(db, PATHS.DELEGATED_USERS, user.id), sanitizeForFirestore(user));
 }
 
 export async function cloudDeleteDelegatedUser(userId: string) {
@@ -434,13 +522,15 @@ export async function cloudDeleteDelegatedUser(userId: string) {
 export async function cloudBatchSaveDelegatedUsers(users: DelegatedUser[]) {
   const batch = writeBatch(db);
   for (const u of users) {
-    batch.set(doc(db, PATHS.DELEGATED_USERS, u.id), u);
+    batch.set(doc(db, PATHS.DELEGATED_USERS, u.id), sanitizeForFirestore(u));
   }
   await batch.commit();
 }
 
 // Subscribe to Realtime Scheduled Activities
-export function subscribeToScheduledActivities(callback: (activities: ScheduledActivity[]) => void) {
+export function subscribeToScheduledActivities(
+  callback: (activities: ScheduledActivity[], fromCache: boolean) => void
+) {
   return onSnapshot(
     collection(db, PATHS.SCHEDULED_ACTIVITIES),
     (snapshot) => {
@@ -449,7 +539,7 @@ export function subscribeToScheduledActivities(callback: (activities: ScheduledA
         list.push(d.data() as ScheduledActivity);
       });
       list.sort((a, b) => (a.createdAt > b.createdAt ? -1 : 1));
-      callback(list);
+      callback(list, snapshot.metadata.fromCache);
     },
     (err) => {
       console.warn('Realtime scheduled activities sync fallback:', err);
@@ -458,7 +548,7 @@ export function subscribeToScheduledActivities(callback: (activities: ScheduledA
 }
 
 export async function cloudSaveScheduledActivity(activity: ScheduledActivity) {
-  await setDoc(doc(db, PATHS.SCHEDULED_ACTIVITIES, activity.id), activity);
+  await setDoc(doc(db, PATHS.SCHEDULED_ACTIVITIES, activity.id), sanitizeForFirestore(activity));
 }
 
 export async function cloudDeleteScheduledActivity(activityId: string) {
@@ -475,11 +565,21 @@ export async function cloudBatchDeleteScheduledActivities(activityIds: string[])
 }
 
 export async function cloudBatchSaveScheduledActivities(activities: ScheduledActivity[]) {
-  const batch = writeBatch(db);
-  for (const act of activities) {
-    batch.set(doc(db, PATHS.SCHEDULED_ACTIVITIES, act.id), act);
+  if (activities.length === 0) return;
+  const chunks: ScheduledActivity[][] = [];
+  for (let i = 0; i < activities.length; i += 400) {
+    chunks.push(activities.slice(i, i + 400));
   }
-  await batch.commit();
+  for (const chunk of chunks) {
+    const batch = writeBatch(db);
+    for (const act of chunk) {
+      batch.set(
+        doc(db, PATHS.SCHEDULED_ACTIVITIES, act.id),
+        sanitizeForFirestore(act)
+      );
+    }
+    await batch.commit();
+  }
 }
 
 // Subscribe to Realtime Homeroom Classes (Multi-class management)
@@ -501,7 +601,7 @@ export function subscribeToHomeroomClasses(callback: (classes: HomeroomClass[]) 
 }
 
 export async function cloudSaveHomeroomClass(cls: HomeroomClass) {
-  await setDoc(doc(db, PATHS.HOMEROOM_CLASSES, cls.id), cls);
+  await setDoc(doc(db, PATHS.HOMEROOM_CLASSES, cls.id), sanitizeForFirestore(cls));
 }
 
 export async function cloudDeleteHomeroomClass(classId: string) {
@@ -510,7 +610,7 @@ export async function cloudDeleteHomeroomClass(classId: string) {
 
 // Subscribe to Realtime Finance Transactions (Treasurer thu/chi)
 export function subscribeToFinanceTransactions(
-  callback: (transactions: FinanceTransaction[]) => void
+  callback: (transactions: FinanceTransaction[], fromCache: boolean) => void
 ) {
   return onSnapshot(
     collection(db, PATHS.FINANCE_TRANSACTIONS),
@@ -523,7 +623,7 @@ export function subscribeToFinanceTransactions(
         if (a.date !== b.date) return a.date > b.date ? -1 : 1;
         return a.createdAt > b.createdAt ? -1 : 1;
       });
-      callback(list);
+      callback(list, snapshot.metadata.fromCache);
     },
     (err) => {
       console.warn('Realtime finance transactions sync fallback:', err);
@@ -532,7 +632,30 @@ export function subscribeToFinanceTransactions(
 }
 
 export async function cloudSaveFinanceTransaction(tx: FinanceTransaction) {
-  await setDoc(doc(db, PATHS.FINANCE_TRANSACTIONS, tx.id), tx);
+  await setDoc(
+    doc(db, PATHS.FINANCE_TRANSACTIONS, tx.id),
+    sanitizeForFirestore(tx)
+  );
+}
+
+export async function cloudBatchSaveFinanceTransactions(
+  txs: FinanceTransaction[]
+) {
+  if (txs.length === 0) return;
+  const chunks: FinanceTransaction[][] = [];
+  for (let i = 0; i < txs.length; i += 400) {
+    chunks.push(txs.slice(i, i + 400));
+  }
+  for (const chunk of chunks) {
+    const batch = writeBatch(db);
+    for (const tx of chunk) {
+      batch.set(
+        doc(db, PATHS.FINANCE_TRANSACTIONS, tx.id),
+        sanitizeForFirestore(tx)
+      );
+    }
+    await batch.commit();
+  }
 }
 
 export async function cloudDeleteFinanceTransaction(txId: string) {
@@ -547,4 +670,27 @@ export async function cloudBatchDeleteFinanceTransactions(txIds: string[]) {
   }
   await batch.commit();
 }
+
+export async function cloudSaveFinanceReportSummary(report: FinanceReportSummary) {
+  await setDoc(
+    doc(db, PATHS.FINANCE_REPORTS, report.id),
+    sanitizeForFirestore(report)
+  );
+}
+
+export async function cloudBatchSaveFinanceReportSummaries(
+  reports: FinanceReportSummary[]
+) {
+  if (reports.length === 0) return;
+  const batch = writeBatch(db);
+  for (const rep of reports) {
+    batch.set(
+      doc(db, PATHS.FINANCE_REPORTS, rep.id),
+      sanitizeForFirestore(rep)
+    );
+  }
+  await batch.commit();
+}
+
+
 

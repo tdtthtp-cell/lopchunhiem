@@ -45,6 +45,30 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({ onClose, onDat
         if (parsed.config && parsed.config.className) {
           localStorage.setItem('thidua_config_v1', JSON.stringify(parsed.config));
         }
+        if (parsed.notifications && Array.isArray(parsed.notifications)) {
+          localStorage.setItem('thidua_notifications_v1', JSON.stringify(parsed.notifications));
+        }
+        if (parsed.accessCodes && typeof parsed.accessCodes === 'object') {
+          localStorage.setItem('thidua_access_codes_v1', JSON.stringify(parsed.accessCodes));
+        }
+        if (parsed.delegatedUsers && Array.isArray(parsed.delegatedUsers)) {
+          localStorage.setItem('thidua_delegated_users_v1', JSON.stringify(parsed.delegatedUsers));
+        }
+        if (parsed.scheduledActivities && Array.isArray(parsed.scheduledActivities)) {
+          localStorage.setItem(
+            'thidua_scheduled_activities_v1',
+            JSON.stringify(parsed.scheduledActivities)
+          );
+        }
+        if (parsed.homeroomClasses && Array.isArray(parsed.homeroomClasses)) {
+          localStorage.setItem('thidua_homeroom_classes_v1', JSON.stringify(parsed.homeroomClasses));
+        }
+        if (parsed.financeTransactions && Array.isArray(parsed.financeTransactions)) {
+          localStorage.setItem(
+            'thidua_finance_transactions_v1',
+            JSON.stringify(parsed.financeTransactions)
+          );
+        }
 
         setStatusMsg('Khôi phục cơ sở dữ liệu thành công từ file sao lưu!');
         onDataRestored();

@@ -3,7 +3,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // Helper validation functions
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 256;
     }
 
     // Students collection
@@ -70,6 +70,12 @@ service cloud.firestore {
     match /finance_transactions/{txId} {
       allow read: if true;
       allow write: if isValidId(txId);
+    }
+
+    // Finance reports summary per class
+    match /finance_reports/{reportId} {
+      allow read: if true;
+      allow write: if isValidId(reportId);
     }
   }
 }

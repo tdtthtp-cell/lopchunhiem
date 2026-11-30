@@ -25,6 +25,7 @@ import {
   X,
   PieChart,
   Users,
+  RefreshCw,
 } from 'lucide-react';
 import {
   FinanceTransaction,
@@ -48,6 +49,9 @@ interface ClassFinanceManagerProps {
   onBatchDeleteTransactions?: (txIds: string[]) => void;
   onRequestRoleChange: (roleValue: string) => void;
   onUpdateTreasurerName?: (newName: string, studentId?: string) => void;
+  syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
+  lastSyncTime?: string;
+  onForceSyncFinance?: () => void | Promise<void>;
 }
 
 export const FINANCE_CATEGORY_META: Record<
@@ -121,6 +125,9 @@ export const ClassFinanceManager: React.FC<ClassFinanceManagerProps> = ({
   onBatchDeleteTransactions,
   onRequestRoleChange,
   onUpdateTreasurerName,
+  syncStatus = 'synced',
+  lastSyncTime,
+  onForceSyncFinance,
 }) => {
   // STRICT PERMISSION GATE: Chỉ có Thủ quỹ hoặc Giáo viên chủ nhiệm (và Super Admin) mới có quyền nhập, sửa, xoá thu/chi
   const canManageFinance =
@@ -128,8 +135,13 @@ export const ClassFinanceManager: React.FC<ClassFinanceManagerProps> = ({
     currentUser.role === 'teacher' ||
     currentUser.role === 'super_admin';
 
-  const activeClassName = config.className || 'Lớp 10A3';
+  const activeClassName =
+    (currentUser.role !== 'super_admin' && currentUser.assignedClassName) ||
+    config.className ||
+    'Lớp 10A3';
   const shortClass = activeClassName.replace(/^Lớp\s*/i, '').trim() || activeClassName;
+  const normalizeClassKey = (name?: string) =>
+    (name || '10A3').replace(/^Lớp\s*/i, '').trim().toUpperCase();
 
   // 1. Tự động tìm học sinh có chức vụ "Thủ quỹ" trong danh sách học sinh của lớp hiện tại
   const roleTreasurerStudent = useMemo(
@@ -192,10 +204,11 @@ export const ClassFinanceManager: React.FC<ClassFinanceManagerProps> = ({
     roleTreasurerStudent?.id || ''
   );
 
-  // Filter transactions belonging to the active class
+  // Filter transactions belonging to the active class (normalized so "10A3" and "Lớp 10A3" always match)
   const classTransactions = useMemo(() => {
+    const activeKey = normalizeClassKey(activeClassName);
     return transactions
-      .filter((tx) => (tx.className || 'Lớp 10A3') === activeClassName)
+      .filter((tx) => normalizeClassKey(tx.className) === activeKey)
       .sort((a, b) => {
         if (a.date !== b.date) return a.date > b.date ? -1 : 1;
         return a.createdAt > b.createdAt ? -1 : 1;
@@ -389,14 +402,14 @@ export const ClassFinanceManager: React.FC<ClassFinanceManagerProps> = ({
       amount: numericAmount,
       category: formCategory,
       title: formTitle.trim(),
-      description: formDescription.trim() || undefined,
+      ...(formDescription.trim() ? { description: formDescription.trim() } : {}),
       date: formDate,
       week: formWeek,
       semester,
       payerOrReceiver:
         formPayerOrReceiver.trim() ||
         (formType === 'income' ? `Học sinh ${activeClassName}` : 'Chi hoạt động lớp'),
-      studentId: formSelectedStudentId || undefined,
+      ...(formSelectedStudentId ? { studentId: formSelectedStudentId } : {}),
       group: formStudentGroupFilter,
       paymentMethod: formPaymentMethod,
       voucherCode: formVoucherCode.trim() || generateNextVoucherCode(formType),
@@ -536,6 +549,38 @@ ${recentLines.length > 0 ? recentLines.join('\n') : 'Chưa có phát sinh thu/ch
                     <span>Đổi / Nhập tên Thủ quỹ</span>
                   </button>
                 )}
+
+                {/* Real-time Cloud & Cross-Tab Sync Indicator + Force Sync Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onForceSyncFinance) {
+                      onForceSyncFinance();
+                      showToast('Đã đồng bộ dữ liệu tài chính tức thì lên hệ thống!');
+                    }
+                  }}
+                  className={`no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                    syncStatus === 'syncing'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : syncStatus === 'error'
+                      ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                      : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
+                  }`}
+                  title="Bấm để đồng bộ dữ liệu tài chính tức thì lên Cloud & các thiết bị"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${
+                      syncStatus === 'syncing' ? 'animate-spin text-amber-600' : 'text-sky-600'
+                    }`}
+                  />
+                  <span>
+                    {syncStatus === 'syncing'
+                      ? 'Đang đồng bộ tức thì...'
+                      : syncStatus === 'error'
+                      ? 'Đồng bộ lại ngay'
+                      : `Đồng bộ tức thì${lastSyncTime ? ` • ${lastSyncTime}` : ''}`}
+                  </span>
+                </button>
               </div>
               <p className="text-xs text-slate-500 mt-1">
                 Công khai minh bạch các khoản thu - chi quỹ lớp ({config.academicYear}). Kiểm duyệt bởi GVCN:{' '}

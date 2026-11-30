@@ -479,11 +479,35 @@ export function reconcileHomeroomClassesWithStudents(
   return { classes: nextClasses, changedClasses };
 }
 
+export const LEGACY_SAMPLE_FINANCE_IDS = new Set([
+  'fin_10a3_01',
+  'fin_10a3_02',
+  'fin_10a3_03',
+  'fin_10a3_04',
+  'fin_10a3_05',
+  'fin_10a3_06',
+  'fin_10a1_01',
+]);
+
 export function reconcileFinanceTransactionsWithStudents(
   transactions: FinanceTransaction[]
-): { transactions: FinanceTransaction[]; changedTransactions: FinanceTransaction[] } {
+): {
+  transactions: FinanceTransaction[];
+  changedTransactions: FinanceTransaction[];
+  removedSampleIds: string[];
+} {
   const changedTransactions: FinanceTransaction[] = [];
-  const nextTransactions = transactions.map((tx) => {
+  const removedSampleIds: string[] = [];
+
+  const nextTransactions: FinanceTransaction[] = [];
+  for (const tx of transactions) {
+    if (!tx || !tx.id) continue;
+    // Strip legacy sample transactions ("không tạo mẫu thu chi nữa")
+    if (LEGACY_SAMPLE_FINANCE_IDS.has(tx.id)) {
+      removedSampleIds.push(tx.id);
+      continue;
+    }
+
     let recordedBy = tx.recordedBy;
     let payerOrReceiver = tx.payerOrReceiver;
 
@@ -500,151 +524,23 @@ export function reconcileFinanceTransactionsWithStudents(
     if (recordedBy !== tx.recordedBy || payerOrReceiver !== tx.payerOrReceiver) {
       const updated = { ...tx, recordedBy, payerOrReceiver };
       changedTransactions.push(updated);
-      return updated;
+      nextTransactions.push(updated);
+    } else {
+      nextTransactions.push(tx);
     }
-    return tx;
-  });
+  }
 
-  return { transactions: nextTransactions, changedTransactions };
+  return {
+    transactions: nextTransactions,
+    changedTransactions,
+    removedSampleIds,
+  };
 }
 
-export const DEFAULT_FINANCE_TRANSACTIONS: FinanceTransaction[] = [
-  {
-    id: 'fin_10a3_01',
-    className: 'Lớp 10A3',
-    type: 'income',
-    amount: 3600000,
-    category: 'Initial_Fund',
-    title: 'Thu quỹ lớp Học kỳ I (36 học sinh x 100.000đ)',
-    description: '4 Tổ trưởng thu đủ 100% học sinh trong lớp và bàn giao cho Thủ quỹ.',
-    date: '2026-09-12',
-    week: 2,
-    semester: 1,
-    payerOrReceiver: 'Tập thể 36 học sinh Lớp 10A3',
-    group: 'all',
-    paymentMethod: 'cash',
-    voucherCode: 'PT-001',
-    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
-    approvedBy: 'Bồ Công Lâm (GVCN)',
-    createdAt: '2026-09-12T09:00:00.000Z',
-  },
-  {
-    id: 'fin_10a3_02',
-    className: 'Lớp 10A3',
-    type: 'income',
-    amount: 300000,
-    category: 'Award_Bonus',
-    title: 'Tiền thưởng Nhất thi đua tháng 10 của Đoàn trường',
-    description: 'Đoàn trường khen thưởng tập thể lớp dẫn đầu nề nếp và học tập.',
-    date: '2026-10-26',
-    week: 7,
-    semester: 1,
-    payerOrReceiver: 'BCH Đoàn Trường THPT Huỳnh Tấn Phát',
-    group: 'all',
-    paymentMethod: 'cash',
-    voucherCode: 'PT-002',
-    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
-    approvedBy: 'Bồ Công Lâm (GVCN)',
-    createdAt: '2026-10-26T10:30:00.000Z',
-  },
-  {
-    id: 'fin_10a3_03',
-    className: 'Lớp 10A3',
-    type: 'income',
-    amount: 180000,
-    category: 'Scrap_Plan',
-    title: 'Thu phong trào Kế hoạch nhỏ & thu gom giấy vụn đợt 1',
-    description: 'Bán giấy báo cũ, vỏ lon của 4 tổ đóng góp xây dựng quỹ lớp.',
-    date: '2026-10-28',
-    week: 8,
-    semester: 1,
-    payerOrReceiver: '4 Tổ (Tổ 1, Tổ 2, Tổ 3, Tổ 4)',
-    group: 'all',
-    paymentMethod: 'cash',
-    voucherCode: 'PT-003',
-    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
-    approvedBy: 'Bồ Công Lâm (GVCN)',
-    createdAt: '2026-10-28T16:15:00.000Z',
-  },
-  {
-    id: 'fin_10a3_04',
-    className: 'Lớp 10A3',
-    type: 'expense',
-    amount: 540000,
-    category: 'Photocopy_Study',
-    title: 'Chi photo đề cương ôn tập kiểm tra giữa kỳ I (6 môn)',
-    description: '36 bộ đề cương Toán, Lý, Hóa, Anh, Văn, Sử (15.000đ/bộ).',
-    date: '2026-10-20',
-    week: 7,
-    semester: 1,
-    payerOrReceiver: 'Tiệm Photocopy Minh Trí',
-    group: 'all',
-    paymentMethod: 'transfer',
-    voucherCode: 'PC-001',
-    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
-    approvedBy: 'Bồ Công Lâm (GVCN)',
-    createdAt: '2026-10-20T14:20:00.000Z',
-  },
-  {
-    id: 'fin_10a3_05',
-    className: 'Lớp 10A3',
-    type: 'expense',
-    amount: 285000,
-    category: 'Class_Cleaning',
-    title: 'Mua nước uống tinh khiết tháng 10, chổi quét lớp & khăn lau bảng',
-    description: '15 bình nước uống 20L + 3 cây chổi cỏ + 2 hộp phấn không bụi.',
-    date: '2026-10-24',
-    week: 7,
-    semester: 1,
-    payerOrReceiver: 'Tạ Minh Triết (Lớp phó lao động)',
-    group: 'all',
-    paymentMethod: 'cash',
-    voucherCode: 'PC-002',
-    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
-    approvedBy: 'Bồ Công Lâm (GVCN)',
-    createdAt: '2026-10-24T11:10:00.000Z',
-  },
-  {
-    id: 'fin_10a3_06',
-    className: 'Lớp 10A3',
-    type: 'expense',
-    amount: 250000,
-    category: 'Reward_Students',
-    title: 'Thưởng Tổ 1 đạt Cờ đầu tuần 8 & 5 học sinh điểm thi đua cao nhất',
-    description: '10 cuốn tập + bút bi khen thưởng tiết Sinh hoạt lớp cuối tuần.',
-    date: '2026-10-31',
-    week: 8,
-    semester: 1,
-    payerOrReceiver: 'Nguyễn Văn An (Tổ trưởng Tổ 1)',
-    group: 1,
-    paymentMethod: 'cash',
-    voucherCode: 'PC-003',
-    recordedBy: 'Phạm Ngọc Diệp (Thủ quỹ 10A3)',
-    approvedBy: 'Bồ Công Lâm (GVCN)',
-    createdAt: '2026-10-31T10:45:00.000Z',
-  },
-  {
-    id: 'fin_10a1_01',
-    className: 'Lớp 10A1',
-    type: 'income',
-    amount: 4200000,
-    category: 'Initial_Fund',
-    title: 'Thu quỹ lớp Học kỳ I Lớp 10A1 (42 học sinh x 100.000đ)',
-    description: 'Thu đủ 42 học sinh theo danh sách lớp 10A1.',
-    date: '2026-09-14',
-    week: 2,
-    semester: 1,
-    payerOrReceiver: 'Tập thể 42 học sinh Lớp 10A1',
-    group: 'all',
-    paymentMethod: 'cash',
-    voucherCode: 'PT-001',
-    recordedBy: 'Nguyễn Hà Phương (Thủ quỹ 10A1)',
-    approvedBy: 'Trần Minh Đức (GVCN)',
-    createdAt: '2026-09-14T08:30:00.000Z',
-  },
-];
+// Không tạo sẵn các phiếu thu/chi mẫu nữa — chỉ lưu và đồng bộ phiếu thu/chi thực tế do Thủ quỹ hoặc GVCN lập
+export const DEFAULT_FINANCE_TRANSACTIONS: FinanceTransaction[] = [];
 
-const STORAGE_KEYS = {
+export const STORAGE_KEYS = {
   STUDENTS: 'thidua_students_v1',
   CATEGORIES: 'thidua_categories_v1',
   CRITERIA: 'thidua_criteria_v1',
@@ -658,6 +554,12 @@ const STORAGE_KEYS = {
   HOMEROOM_CLASSES: 'thidua_homeroom_classes_v1',
   FINANCE_TRANSACTIONS: 'thidua_finance_transactions_v1',
 };
+
+const SYNC_CHANNEL_NAME = 'thidua_instant_sync_channel_v1';
+const syncChannel =
+  typeof window !== 'undefined' && 'BroadcastChannel' in window
+    ? new BroadcastChannel(SYNC_CHANNEL_NAME)
+    : null;
 
 export function loadStoredData() {
   try {
@@ -711,7 +613,30 @@ export function loadStoredData() {
     const rawFinance = financeTransactions
       ? (JSON.parse(financeTransactions) as FinanceTransaction[])
       : DEFAULT_FINANCE_TRANSACTIONS;
-    const { transactions: reconciledFinance } = reconcileFinanceTransactionsWithStudents(rawFinance);
+    const {
+      transactions: reconciledFinance,
+      removedSampleIds,
+    } = reconcileFinanceTransactionsWithStudents(rawFinance);
+    if (removedSampleIds.length > 0) {
+      localStorage.setItem(
+        STORAGE_KEYS.FINANCE_TRANSACTIONS,
+        JSON.stringify(reconciledFinance)
+      );
+    }
+
+    let parsedScheduled: ScheduledActivity[] = scheduledActivities
+      ? (JSON.parse(scheduledActivities) as ScheduledActivity[])
+      : DEFAULT_SCHEDULED_ACTIVITIES;
+    if (
+      parsedScheduled.length === 0 &&
+      localStorage.getItem('thidua_schedule_manually_cleared_v1') !== 'true'
+    ) {
+      parsedScheduled = DEFAULT_SCHEDULED_ACTIVITIES;
+      localStorage.setItem(
+        STORAGE_KEYS.SCHEDULED_ACTIVITIES,
+        JSON.stringify(DEFAULT_SCHEDULED_ACTIVITIES)
+      );
+    }
 
     return {
       students: normalizedStudents,
@@ -731,9 +656,7 @@ export function loadStoredData() {
       delegatedUsers: delegatedUsers
         ? (JSON.parse(delegatedUsers) as DelegatedUser[])
         : DEFAULT_DELEGATED_USERS,
-      scheduledActivities: scheduledActivities
-        ? (JSON.parse(scheduledActivities) as ScheduledActivity[])
-        : DEFAULT_SCHEDULED_ACTIVITIES,
+      scheduledActivities: parsedScheduled,
       homeroomClasses: reconciledClasses,
       financeTransactions: reconciledFinance,
     };
@@ -756,12 +679,61 @@ export function loadStoredData() {
   }
 }
 
-export function saveToStorage<T>(key: keyof typeof STORAGE_KEYS, data: T) {
+export function saveToStorage<T>(
+  key: keyof typeof STORAGE_KEYS,
+  data: T,
+  broadcast = true
+) {
   try {
-    localStorage.setItem(STORAGE_KEYS[key], JSON.stringify(data));
+    const serialized = JSON.stringify(data);
+    localStorage.setItem(STORAGE_KEYS[key], serialized);
+    if (broadcast && syncChannel) {
+      syncChannel.postMessage({
+        key,
+        storageKey: STORAGE_KEYS[key],
+        data,
+        timestamp: Date.now(),
+      });
+    }
   } catch (err) {
     console.error(`Failed to save ${key} to localStorage:`, err);
   }
+}
+
+export function subscribeToCrossTabSync(
+  onUpdate: (key: keyof typeof STORAGE_KEYS, data: unknown) => void
+) {
+  const handleChannelMsg = (event: MessageEvent) => {
+    if (event.data && event.data.key) {
+      onUpdate(event.data.key as keyof typeof STORAGE_KEYS, event.data.data);
+    }
+  };
+
+  const handleStorageEvent = (event: StorageEvent) => {
+    if (!event.key || !event.newValue) return;
+    const entry = (
+      Object.entries(STORAGE_KEYS) as [keyof typeof STORAGE_KEYS, string][]
+    ).find(([, storageKey]) => storageKey === event.key);
+    if (!entry) return;
+    try {
+      const parsed = JSON.parse(event.newValue);
+      onUpdate(entry[0], parsed);
+    } catch {
+      // ignore invalid json
+    }
+  };
+
+  if (syncChannel) {
+    syncChannel.addEventListener('message', handleChannelMsg);
+  }
+  window.addEventListener('storage', handleStorageEvent);
+
+  return () => {
+    if (syncChannel) {
+      syncChannel.removeEventListener('message', handleChannelMsg);
+    }
+    window.removeEventListener('storage', handleStorageEvent);
+  };
 }
 
 export function exportFullBackupJSON() {

@@ -51,6 +51,9 @@ interface ActivityScheduleManagerProps {
   onDeleteActivity: (activityId: string) => void;
   onBatchDeleteActivities?: (activityIds: string[]) => void;
   onRecordNotification: (record: Omit<NotificationRecord, 'id' | 'createdAt'>) => void;
+  syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
+  lastSyncTime?: string;
+  onForceSyncSchedule?: () => void | Promise<void>;
 }
 
 const CATEGORY_CONFIG: Record<
@@ -108,6 +111,9 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
   onDeleteActivity,
   onBatchDeleteActivities,
   onRecordNotification,
+  syncStatus = 'synced',
+  lastSyncTime,
+  onForceSyncSchedule,
 }) => {
   const isSuperOrTeacher =
     currentUser.role === 'super_admin' || currentUser.role === 'teacher';
@@ -338,22 +344,26 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
       description: formDesc.trim(),
       frequency: formFrequency,
       category: formCategory,
-      dayOfWeek: formFrequency !== 'monthly' ? formDayOfWeek : undefined,
-      dayOfMonth: formFrequency === 'monthly' ? Number(formDayOfMonth) : undefined,
-      month: formFrequency === 'monthly' ? Number(formMonth) : undefined,
-      week: formFrequency === 'weekly' ? Number(formWeek) : undefined,
+      ...(formFrequency !== 'monthly' ? { dayOfWeek: formDayOfWeek } : {}),
+      ...(formFrequency === 'monthly'
+        ? { dayOfMonth: Number(formDayOfMonth), month: Number(formMonth) }
+        : {}),
+      ...(formFrequency === 'weekly' ? { week: Number(formWeek) } : {}),
       timeSlot: formTimeSlot.trim() || '07:00',
       session: formSession,
       assignedScope: formAssignedScope,
-      assignedGroup: formAssignedScope === 'group' ? formAssignedGroup : undefined,
-      assignedStudentIds: formAssignedScope === 'individual' ? formSelectedStudentIds : undefined,
-      assignedStudentNames:
-        formAssignedScope === 'individual' ? assignedStudents.map((s) => s.fullName) : undefined,
+      ...(formAssignedScope === 'group' ? { assignedGroup: formAssignedGroup } : {}),
+      ...(formAssignedScope === 'individual'
+        ? {
+            assignedStudentIds: formSelectedStudentIds,
+            assignedStudentNames: assignedStudents.map((s) => s.fullName),
+          }
+        : {}),
       status: formStatus,
       priority: formPriority,
       autoRemind: formAutoRemind,
       reminderCount: existing ? existing.reminderCount : 0,
-      lastRemindedAt: existing?.lastRemindedAt,
+      ...(existing?.lastRemindedAt ? { lastRemindedAt: existing.lastRemindedAt } : {}),
       createdBy: existing ? existing.createdBy : `${currentUser.name} (${currentUser.title})`,
       createdAt: existing ? existing.createdAt : new Date().toISOString(),
     };
@@ -579,9 +589,37 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
                 <CalendarClock className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                  Kế Hoạch & Lịch Nhắc Việc Hằng Ngày, Tuần, Tháng
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900">
+                    Kế Hoạch & Lịch Nhắc Việc Hằng Ngày, Tuần, Tháng
+                  </h2>
+                  {/* Live Firestore Instant Sync Badge */}
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      syncStatus === 'syncing'
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : syncStatus === 'error'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                    title="Trạng thái đồng bộ dữ liệu lịch & nhắc việc tức thì lên Cloud Firestore"
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        syncStatus === 'syncing'
+                          ? 'bg-amber-500 animate-ping'
+                          : syncStatus === 'error'
+                          ? 'bg-rose-500'
+                          : 'bg-emerald-500 animate-pulse'
+                      }`}
+                    />
+                    {syncStatus === 'syncing'
+                      ? 'Đang đồng bộ Firestore...'
+                      : syncStatus === 'error'
+                      ? 'Lỗi đồng bộ — Nhấn Đồng bộ ngay'
+                      : `Đã đồng bộ Firestore${lastSyncTime ? ` (${lastSyncTime})` : ''}`}
+                  </span>
+                </div>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Lịch đã đánh dấu hoàn thành sẽ tự động ẩn khỏi danh sách hiển thị; GVCN có thể xoá hẳn để làm trống dung lượng lưu trữ
                 </p>
@@ -591,6 +629,20 @@ Trân trọng, GVCN ${config.homeroomTeacher}.`;
 
           {canManageSchedule ? (
             <div className="flex flex-wrap items-center gap-2">
+              {onForceSyncSchedule && (
+                <button
+                  type="button"
+                  onClick={onForceSyncSchedule}
+                  disabled={syncStatus === 'syncing'}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors disabled:opacity-50"
+                  title="Đẩy ngay toàn bộ dữ liệu Lịch & Nhắc việc lên Cloud Firestore"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  />
+                  Đồng bộ Firestore
+                </button>
+              )}
               {/* Auto-delete on complete checkbox */}
               {isSuperOrTeacher && (
                 <label
