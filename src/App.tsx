@@ -438,6 +438,10 @@ export default function App() {
         setLogs(data as DailyLogEntry[]);
       } else if (key === 'CONFIG' && data && typeof data === 'object') {
         setConfig(data as ClassConfig);
+      } else if (key === 'ACCESS_CODES' && data && typeof data === 'object') {
+        setAccessCodes(data as AccessCodesConfig);
+      } else if (key === 'DELEGATED_USERS' && Array.isArray(data)) {
+        setDelegatedUsers(data as DelegatedUser[]);
       }
     });
 
@@ -574,6 +578,70 @@ export default function App() {
     return scheduledActivities.filter((a) => a.status !== 'completed').length;
   }, [scheduledActivities]);
 
+  // Keep currentUser.delegatedPermissions in sync with live Firestore updates to delegatedUsers
+  useEffect(() => {
+    if (currentUser.role !== 'delegated' || !currentUser.delegatedUserId) return;
+    const latestDelUser = delegatedUsers.find(
+      (u) => u.id === currentUser.delegatedUserId
+    );
+    if (latestDelUser) {
+      const prevPermsJson = JSON.stringify(currentUser.delegatedPermissions || {});
+      const nextPermsJson = JSON.stringify(latestDelUser.permissions || {});
+      if (prevPermsJson !== nextPermsJson) {
+        setCurrentUser((prev) => ({
+          ...prev,
+          delegatedPermissions: latestDelUser.permissions,
+          groupAccess: latestDelUser.permissions.groupScope,
+        }));
+      }
+    }
+  }, [delegatedUsers, currentUser.role, currentUser.delegatedUserId, currentUser.delegatedPermissions]);
+
+  // Central Cloud Firestore Sync & Local Backup Permission Calculation
+  const canUserSyncCloudData = useMemo(() => {
+    if (currentUser.role === 'super_admin') return true;
+
+    const activeClassName =
+      currentUser.assignedClassName || config.className || 'Lớp 10A3';
+    const activeCls = homeroomClasses.find(
+      (c) => c.className === activeClassName
+    );
+    const roleSyncPerms =
+      activeCls?.accessCodes?.cloudSyncPermissions ||
+      accessCodes.cloudSyncPermissions;
+
+    if (currentUser.role === 'teacher') {
+      return roleSyncPerms?.teacher !== false;
+    }
+    if (currentUser.role === 'treasurer') {
+      return Boolean(roleSyncPerms?.treasurer);
+    }
+    if (currentUser.role === 'class_monitor') {
+      return Boolean(roleSyncPerms?.monitor);
+    }
+    if (currentUser.role === 'team_leader') {
+      return Boolean(roleSyncPerms?.teamLeader);
+    }
+    if (currentUser.role === 'delegated') {
+      if (currentUser.delegatedUserId) {
+        const liveUser = delegatedUsers.find(
+          (u) => u.id === currentUser.delegatedUserId
+        );
+        if (liveUser) {
+          return Boolean(liveUser.permissions?.canSyncCloudData);
+        }
+      }
+      return Boolean(currentUser.delegatedPermissions?.canSyncCloudData);
+    }
+    return false;
+  }, [
+    currentUser,
+    config.className,
+    homeroomClasses,
+    accessCodes.cloudSyncPermissions,
+    delegatedUsers,
+  ]);
+
   // Role authentication request handler
   const handleRequestRoleChange = (roleValue: string) => {
     const shortCls = (config.className || '10A3').replace(/^Lớp\s*/i, '').trim();
@@ -615,7 +683,10 @@ export default function App() {
       });
     } else if (roleValue.startsWith('team_leader_')) {
       const g = Number(roleValue.replace('team_leader_', '')) as GroupNumber;
-      const key = `team${g}` as keyof AccessCodesConfig;
+      const key = `team${g}` as Exclude<
+        keyof AccessCodesConfig,
+        'cloudSyncPermissions'
+      >;
       setPendingAuth({
         role: 'team_leader',
         groupAccess: g,
@@ -1301,7 +1372,28 @@ export default function App() {
 
   const handleUpdateAccessCodes = (newCodes: AccessCodesConfig) => {
     setAccessCodes(newCodes);
-    cloudSaveAccessCodes(newCodes);
+    saveToStorage('ACCESS_CODES', newCodes);
+    cloudSaveAccessCodes(newCodes).catch(console.error);
+
+    // Also sync updated accessCodes (including cloudSyncPermissions) to the active class in homeroomClasses & Firestore
+    const matchingCls = homeroomClasses.find(
+      (c) => c.className === config.className
+    );
+    if (matchingCls) {
+      const updatedCls: HomeroomClass = {
+        ...matchingCls,
+        accessCodes: {
+          ...matchingCls.accessCodes,
+          ...newCodes,
+        },
+      };
+      setHomeroomClasses((prev) => {
+        const next = prev.map((c) => (c.id === updatedCls.id ? updatedCls : c));
+        saveToStorage('HOMEROOM_CLASSES', next);
+        return next;
+      });
+      cloudSaveHomeroomClass(updatedCls).catch(console.error);
+    }
   };
 
   const handleUpdateCriteria = (newCriteria: CriteriaItem[]) => {
@@ -1402,6 +1494,7 @@ export default function App() {
         studentCount={currentClassStudents.length}
         delegatedUsers={delegatedUsers}
         pendingScheduleCount={pendingScheduleCount}
+        canSyncCloudAndBackup={canUserSyncCloudData}
       />
 
       {/* Main Tab Content */}
@@ -1446,6 +1539,7 @@ export default function App() {
             syncStatus={scheduleSyncStatus}
             lastSyncTime={lastScheduleSyncTime}
             onForceSyncSchedule={handleForceSyncSchedule}
+            canSyncCloudData={canUserSyncCloudData}
             onRecordNotification={(rec) => {
               const fullRec: NotificationRecord = {
                 ...rec,
@@ -1512,6 +1606,7 @@ export default function App() {
             syncStatus={financeSyncStatus}
             lastSyncTime={lastFinanceSyncTime}
             onForceSyncFinance={handleForceSyncFinance}
+            canSyncCloudData={canUserSyncCloudData}
           />
         )}
 
@@ -1623,6 +1718,7 @@ export default function App() {
       {isBackupOpen && (
         <BackupSyncModal
           currentUser={currentUser}
+          canSyncCloudData={canUserSyncCloudData}
           onClose={() => setIsBackupOpen(false)}
           onDataRestored={handleDataRestored}
           onForceSyncAllToCloud={handleForceSyncAllToCloud}
@@ -1637,10 +1733,7 @@ export default function App() {
           </span>
           <div className="flex items-center gap-4 text-[11px] text-slate-400">
             <span>Năm học {config.academicYear} (35 tuần)</span>
-            {(currentUser.role === 'super_admin' ||
-              currentUser.role === 'teacher' ||
-              (currentUser.role === 'delegated' &&
-                Boolean(currentUser.delegatedPermissions?.canSyncCloudData))) && (
+            {canUserSyncCloudData && (
               <>
                 <span>•</span>
                 <span className="text-emerald-600 font-semibold flex items-center gap-1">

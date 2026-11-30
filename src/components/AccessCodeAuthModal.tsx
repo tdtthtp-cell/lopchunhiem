@@ -35,7 +35,7 @@ export interface PendingRoleAuth {
   updatedTeacherName?: string;
   updatedAcademicYear?: string;
   updatedTreasurerName?: string;
-  roleKey?: keyof AccessCodesConfig;
+  roleKey?: Exclude<keyof AccessCodesConfig, 'cloudSyncPermissions'>;
   delegatedUserId?: string;
   delegatedPermissions?: DelegatedPermission;
 }
@@ -286,7 +286,10 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
       assignedClassName: cls.className,
       matchedClass: cls,
       groupAccess: g,
-      roleKey: `team${g}` as keyof AccessCodesConfig,
+      roleKey: `team${g}` as Exclude<
+        keyof AccessCodesConfig,
+        'cloudSyncPermissions'
+      >,
     };
   };
 
@@ -444,7 +447,10 @@ export const AccessCodeAuthModal: React.FC<AccessCodeAuthModalProps> = ({
         return;
       }
       for (const g of [1, 2, 3, 4] as GroupNumber[]) {
-        const tKey = `team${g}` as keyof AccessCodesConfig;
+        const tKey = `team${g}` as Exclude<
+          keyof AccessCodesConfig,
+          'cloudSyncPermissions'
+        >;
         if (
           cleanInput.toUpperCase() === (codes[tKey] || '').toUpperCase() ||
           cleanInput.toUpperCase() ===

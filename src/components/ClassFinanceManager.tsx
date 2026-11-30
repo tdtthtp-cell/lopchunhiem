@@ -52,6 +52,7 @@ interface ClassFinanceManagerProps {
   syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   lastSyncTime?: string;
   onForceSyncFinance?: () => void | Promise<void>;
+  canSyncCloudData?: boolean;
 }
 
 export const FINANCE_CATEGORY_META: Record<
@@ -128,6 +129,7 @@ export const ClassFinanceManager: React.FC<ClassFinanceManagerProps> = ({
   syncStatus = 'synced',
   lastSyncTime,
   onForceSyncFinance,
+  canSyncCloudData: canSyncCloudDataProp,
 }) => {
   // STRICT PERMISSION GATE: Chỉ có Thủ quỹ hoặc Giáo viên chủ nhiệm (và Super Admin) mới có quyền nhập, sửa, xoá thu/chi
   const canManageFinance =
@@ -137,10 +139,12 @@ export const ClassFinanceManager: React.FC<ClassFinanceManagerProps> = ({
 
   // Quyền Đồng bộ dữ liệu lên Cloud: chỉ hiển thị cho Super Admin, Admin (GVCN) hoặc người được phân quyền canSyncCloudData
   const canSyncCloudData =
-    currentUser.role === 'super_admin' ||
-    currentUser.role === 'teacher' ||
-    (currentUser.role === 'delegated' &&
-      Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
+    typeof canSyncCloudDataProp === 'boolean'
+      ? canSyncCloudDataProp
+      : currentUser.role === 'super_admin' ||
+        currentUser.role === 'teacher' ||
+        (currentUser.role === 'delegated' &&
+          Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
 
   const activeClassName =
     (currentUser.role !== 'super_admin' && currentUser.assignedClassName) ||

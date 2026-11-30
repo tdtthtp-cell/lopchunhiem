@@ -16,14 +16,17 @@ import {
   ArrowRightLeft,
   Search,
   Users,
+  CloudUpload,
 } from 'lucide-react';
 import {
   HomeroomClass,
   ClassConfig,
   AccessCodesConfig,
+  CloudSyncRolePermissions,
   Student,
   CurrentUser,
 } from '../types';
+import { DEFAULT_CLOUD_SYNC_PERMISSIONS } from '../utils/storage';
 
 interface SuperAdminMultiClassModalProps {
   isOpen: boolean;
@@ -239,7 +242,7 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
   };
 
   const handleUpdateSelectedClassCode = (
-    codeKey: keyof AccessCodesConfig,
+    codeKey: Exclude<keyof AccessCodesConfig, 'cloudSyncPermissions'>,
     newCode: string
   ) => {
     if (!selectedClass) return;
@@ -251,6 +254,32 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
       },
     };
     onSaveHomeroomClass(updated);
+  };
+
+  const handleToggleSelectedClassCloudSync = (
+    roleKey: keyof CloudSyncRolePermissions,
+    roleLabel: string
+  ) => {
+    if (!selectedClass) return;
+    const currentPerms: CloudSyncRolePermissions = {
+      ...DEFAULT_CLOUD_SYNC_PERMISSIONS,
+      ...(selectedClass.accessCodes.cloudSyncPermissions || {}),
+    };
+    const nextVal = !currentPerms[roleKey];
+    const updated: HomeroomClass = {
+      ...selectedClass,
+      accessCodes: {
+        ...selectedClass.accessCodes,
+        cloudSyncPermissions: {
+          ...currentPerms,
+          [roleKey]: nextVal,
+        },
+      },
+    };
+    onSaveHomeroomClass(updated);
+    showFeedback(
+      `Đã ${nextVal ? 'cấp quyền' : 'thu hồi quyền'} Đồng bộ Cloud & Sao lưu cho ${roleLabel} (${selectedClass.className}) lên Firestore!`
+    );
   };
 
   const handleRandomizeAllOfficerCodes = (cls: HomeroomClass) => {
@@ -692,6 +721,89 @@ export const SuperAdminMultiClassModal: React.FC<SuperAdminMultiClassModalProps>
                       </>
                     )}
                   </button>
+                </div>
+              </div>
+
+              {/* Cloud Firestore Sync Permissions for Selected Class */}
+              <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-emerald-950 text-xs sm:text-sm flex items-center gap-1.5">
+                      <CloudUpload className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>
+                        Phân quyền Đồng bộ dữ liệu lên Cloud Firestore & Sao lưu cục bộ — {selectedClass.className}
+                      </span>
+                    </h4>
+                    <p className="text-[11px] text-emerald-800 mt-0.5">
+                      Cấp hoặc thu hồi quyền nhìn thấy và sử dụng nút Đồng bộ dữ liệu lên Cloud Firestore & Sao lưu cục bộ cho từng vai trò (tự động đồng bộ lên Firestore).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      {
+                        roleKey: 'teacher',
+                        label: 'Admin / GV Chủ Nhiệm',
+                        sub: selectedClass.homeroomTeacher,
+                      },
+                      {
+                        roleKey: 'treasurer',
+                        label: 'Thủ Quỹ Lớp',
+                        sub: selectedClass.officers.treasurerName || 'Quản lý quỹ lớp',
+                      },
+                      {
+                        roleKey: 'monitor',
+                        label: 'Ban Cán Sự (Lớp trưởng)',
+                        sub: selectedClass.officers.monitorName || 'Quản lý chung',
+                      },
+                      {
+                        roleKey: 'teamLeader',
+                        label: '4 Tổ Trưởng (Tổ 1-4)',
+                        sub: 'Chấm điểm 4 tổ',
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const currentPerms = selectedClass.accessCodes.cloudSyncPermissions;
+                    const isGranted =
+                      item.roleKey === 'teacher'
+                        ? currentPerms?.teacher !== false
+                        : Boolean(currentPerms?.[item.roleKey]);
+
+                    return (
+                      <button
+                        key={item.roleKey}
+                        type="button"
+                        onClick={() =>
+                          handleToggleSelectedClassCloudSync(item.roleKey, item.label)
+                        }
+                        className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                          isGranted
+                            ? 'bg-white border-emerald-400 shadow-2xs'
+                            : 'bg-white/60 border-slate-200 opacity-80 hover:opacity-100'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 text-xs truncate">
+                            {item.label}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {item.sub}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 border ${
+                            isGranted
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-slate-100 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {isGranted ? '✓ Được phép' : 'Tắt'}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

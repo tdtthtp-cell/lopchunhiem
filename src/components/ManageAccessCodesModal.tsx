@@ -24,9 +24,18 @@ import {
   XCircle,
   FileText,
   AlertTriangle,
+  CloudUpload,
 } from 'lucide-react';
-import { AccessCodesConfig, DelegatedUser, DelegatedPermission, GroupNumber } from '../types';
-import { DEFAULT_ACCESS_CODES } from '../utils/storage';
+import {
+  AccessCodesConfig,
+  CloudSyncRolePermissions,
+  DelegatedUser,
+  GroupNumber,
+} from '../types';
+import {
+  DEFAULT_ACCESS_CODES,
+  DEFAULT_CLOUD_SYNC_PERMISSIONS,
+} from '../utils/storage';
 
 interface ManageAccessCodesModalProps {
   accessCodes: AccessCodesConfig;
@@ -53,6 +62,10 @@ export const ManageAccessCodesModal: React.FC<ManageAccessCodesModalProps> = ({
   const [codes, setCodes] = useState<AccessCodesConfig>({
     ...accessCodes,
     treasurer: accessCodes.treasurer || 'TQ_2025',
+    cloudSyncPermissions: {
+      ...DEFAULT_CLOUD_SYNC_PERMISSIONS,
+      ...(accessCodes.cloudSyncPermissions || {}),
+    },
   });
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copiedAllStatus, setCopiedAllStatus] = useState<boolean>(false);
@@ -87,11 +100,38 @@ export const ManageAccessCodesModal: React.FC<ManageAccessCodesModalProps> = ({
     return `${prefix}_${randomDigits}`;
   };
 
-  const handleRandomize = (key: keyof AccessCodesConfig, prefix: string) => {
+  const handleRandomize = (
+    key: Exclude<keyof AccessCodesConfig, 'cloudSyncPermissions'>,
+    prefix: string
+  ) => {
     setCodes((prev) => ({
       ...prev,
       [key]: generateRandomCode(prefix),
     }));
+  };
+
+  const handleToggleRoleCloudSyncPermission = (
+    roleKey: keyof CloudSyncRolePermissions,
+    roleLabel: string
+  ) => {
+    const currentPerms: CloudSyncRolePermissions = {
+      ...DEFAULT_CLOUD_SYNC_PERMISSIONS,
+      ...(codes.cloudSyncPermissions || {}),
+    };
+    const nextVal = !currentPerms[roleKey];
+    const nextCodes: AccessCodesConfig = {
+      ...codes,
+      cloudSyncPermissions: {
+        ...currentPerms,
+        [roleKey]: nextVal,
+      },
+    };
+    setCodes(nextCodes);
+    onUpdateAccessCodes(nextCodes);
+    setSaveSuccessMsg(
+      `Đã ${nextVal ? 'cấp quyền' : 'thu hồi quyền'} Đồng bộ Cloud & Sao lưu cho ${roleLabel} (đã đồng bộ lên Firestore)!`
+    );
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
   };
 
   const handleCopySingle = (code: string, keyName: string) => {
@@ -123,7 +163,7 @@ Trân trọng, GVCN ${teacherName}.`;
   const handleSaveStandardCodes = (e: React.FormEvent) => {
     e.preventDefault();
     onUpdateAccessCodes(codes);
-    setSaveSuccessMsg('Đã lưu và cập nhật mã phân quyền cán bộ lớp thành công!');
+    setSaveSuccessMsg('Đã lưu mã phân quyền và cấu hình đồng bộ Cloud lên Firestore thành công!');
     setTimeout(() => {
       setSaveSuccessMsg(null);
     }, 2000);
@@ -215,6 +255,22 @@ Trân trọng, GVCN ${teacherName}.`;
     setTimeout(() => setSaveSuccessMsg(null), 2000);
   };
 
+  const handleToggleDelegatedCloudSync = (user: DelegatedUser) => {
+    const nextCanSync = !user.permissions.canSyncCloudData;
+    const updated: DelegatedUser = {
+      ...user,
+      permissions: {
+        ...user.permissions,
+        canSyncCloudData: nextCanSync,
+      },
+    };
+    onSaveDelegatedUser(updated);
+    setSaveSuccessMsg(
+      `Đã ${nextCanSync ? 'cấp quyền' : 'thu hồi quyền'} Đồng bộ Cloud & Sao lưu cho ${user.name} (đã đồng bộ lên Firestore)!`
+    );
+    setTimeout(() => setSaveSuccessMsg(null), 2500);
+  };
+
   const handleDeleteDelegated = (user: DelegatedUser) => {
     if (confirm(`Bạn có chắc chắn muốn thu hồi và xoá uỷ quyền của: "${user.name} - ${user.title}"?`)) {
       onDeleteDelegatedUser(user.id);
@@ -253,7 +309,7 @@ Trân trọng cảm ơn Thầy/Cô!`;
   };
 
   const rolesConfigList: {
-    key: keyof AccessCodesConfig;
+    key: Exclude<keyof AccessCodesConfig, 'cloudSyncPermissions'>;
     label: string;
     subLabel: string;
     prefix: string;
@@ -568,11 +624,21 @@ Trân trọng cảm ơn Thầy/Cô!`;
                               ✓ Gửi Zalo/Email
                             </span>
                           )}
-                          {user.permissions.canSyncCloudData && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
-                              ✓ Đồng bộ Cloud & Sao lưu
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDelegatedCloudSync(user)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold border flex items-center gap-1 transition-all ${
+                              user.permissions.canSyncCloudData
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                                : 'bg-white text-slate-600 border-slate-300 hover:bg-amber-50 hover:text-amber-900 hover:border-amber-300'
+                            }`}
+                            title="Nhấn để bật/tắt quyền Đồng bộ dữ liệu lên Cloud Firestore & Sao lưu cục bộ cho tài khoản này"
+                          >
+                            <CloudUpload className="w-3 h-3" />
+                            {user.permissions.canSyncCloudData
+                              ? '✓ Đã cấp quyền Đồng bộ Cloud'
+                              : '+ Cấp quyền Đồng bộ Cloud'}
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -852,6 +918,83 @@ Trân trọng cảm ơn Thầy/Cô!`;
                   </>
                 )}
               </button>
+            </div>
+
+            {/* Cloud Firestore Sync Role Permissions Panel */}
+            <div className="p-3.5 bg-emerald-50/60 border border-emerald-200 rounded-xl space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="font-bold text-emerald-950 text-xs sm:text-sm flex items-center gap-1.5">
+                    <CloudUpload className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Phân quyền Đồng bộ dữ liệu lên Cloud Firestore & Sao lưu cục bộ</span>
+                  </h4>
+                  <p className="text-[11px] text-emerald-800 mt-0.5">
+                    Chọn các vai trò cán bộ lớp được phép nhìn thấy và sử dụng chức năng Đồng bộ dữ liệu lên Cloud Firestore & Sao lưu cục bộ (tự động đồng bộ cấu hình lên Firestore).
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      roleKey: 'teacher',
+                      label: 'Admin / GV Chủ Nhiệm',
+                      desc: 'Mặc định có quyền đồng bộ & sao lưu',
+                    },
+                    {
+                      roleKey: 'treasurer',
+                      label: 'Thủ Quỹ Lớp',
+                      desc: 'Đồng bộ sổ quỹ & báo cáo tài chính lên Cloud',
+                    },
+                    {
+                      roleKey: 'monitor',
+                      label: 'Ban Cán Sự Lớp (Lớp trưởng / Lớp phó)',
+                      desc: 'Đồng bộ nhật ký, lịch nhắc việc & dữ liệu lớp',
+                    },
+                    {
+                      roleKey: 'teamLeader',
+                      label: '4 Tổ Trưởng (Tổ 1, 2, 3, 4)',
+                      desc: 'Đồng bộ dữ liệu chấm điểm thi đua của tổ',
+                    },
+                  ] as const
+                ).map((perm) => {
+                  const isGranted =
+                    perm.roleKey === 'teacher'
+                      ? codes.cloudSyncPermissions?.teacher !== false
+                      : Boolean(codes.cloudSyncPermissions?.[perm.roleKey]);
+                  return (
+                    <button
+                      key={perm.roleKey}
+                      type="button"
+                      onClick={() =>
+                        handleToggleRoleCloudSyncPermission(perm.roleKey, perm.label)
+                      }
+                      className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-all ${
+                        isGranted
+                          ? 'bg-white border-emerald-400 shadow-2xs'
+                          : 'bg-white/60 border-slate-200 opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                          <span>{perm.label}</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 truncate">{perm.desc}</p>
+                      </div>
+                      <span
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 border ${
+                          isGranted
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {isGranted ? '✓ Được đồng bộ' : 'Đang tắt'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* List of roles and codes */}

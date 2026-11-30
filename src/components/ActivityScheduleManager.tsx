@@ -54,6 +54,7 @@ interface ActivityScheduleManagerProps {
   syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   lastSyncTime?: string;
   onForceSyncSchedule?: () => void | Promise<void>;
+  canSyncCloudData?: boolean;
 }
 
 const CATEGORY_CONFIG: Record<
@@ -114,15 +115,18 @@ export const ActivityScheduleManager: React.FC<ActivityScheduleManagerProps> = (
   syncStatus = 'synced',
   lastSyncTime,
   onForceSyncSchedule,
+  canSyncCloudData: canSyncCloudDataProp,
 }) => {
   const isSuperOrTeacher =
     currentUser.role === 'super_admin' || currentUser.role === 'teacher';
 
   // Quyền Đồng bộ dữ liệu lên Cloud: chỉ hiển thị cho Super Admin, Admin (GVCN) hoặc người được phân quyền canSyncCloudData
   const canSyncCloudData =
-    isSuperOrTeacher ||
-    (currentUser.role === 'delegated' &&
-      Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
+    typeof canSyncCloudDataProp === 'boolean'
+      ? canSyncCloudDataProp
+      : isSuperOrTeacher ||
+        (currentUser.role === 'delegated' &&
+          Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
 
   // Permission check: Only authorized roles can add/edit/delete/toggle/remind
   const canManageSchedule =

@@ -108,7 +108,7 @@
     },
     "AccessCodesConfig": {
       "title": "AccessCodesConfig",
-      "description": "Mã phân quyền các vai trò cán bộ lớp",
+      "description": "Mã phân quyền và phân quyền đồng bộ dữ liệu lên Cloud Firestore cho các vai trò cán bộ lớp",
       "type": "object",
       "properties": {
         "teacher": { "type": "string" },
@@ -116,7 +116,17 @@
         "team2": { "type": "string" },
         "team3": { "type": "string" },
         "team4": { "type": "string" },
-        "monitor": { "type": "string" }
+        "monitor": { "type": "string" },
+        "treasurer": { "type": "string" },
+        "cloudSyncPermissions": {
+          "type": "object",
+          "properties": {
+            "teacher": { "type": "boolean" },
+            "treasurer": { "type": "boolean" },
+            "monitor": { "type": "boolean" },
+            "teamLeader": { "type": "boolean" }
+          }
+        }
       },
       "required": ["teacher", "team1", "team2", "team3", "team4", "monitor"]
     },
@@ -139,7 +149,7 @@
     },
     "DelegatedUser": {
       "title": "DelegatedUser",
-      "description": "Người dùng được GVCN uỷ quyền truy cập hệ thống",
+      "description": "Người dùng được GVCN uỷ quyền truy cập hệ thống và đồng bộ dữ liệu lên Cloud Firestore",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -149,7 +159,20 @@
         "isActive": { "type": "boolean" },
         "notes": { "type": "string" },
         "createdAt": { "type": "string" },
-        "delegatedBy": { "type": "string" }
+        "delegatedBy": { "type": "string" },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "canLogDaily": { "type": "boolean" },
+            "canEditLogs": { "type": "boolean" },
+            "canDeleteLogs": { "type": "boolean" },
+            "canAdjustScores": { "type": "boolean" },
+            "canSendNotice": { "type": "boolean" },
+            "canManageSchedule": { "type": "boolean" },
+            "canSyncCloudData": { "type": "boolean" },
+            "groupScope": { "type": "string" }
+          }
+        }
       },
       "required": ["id", "name", "title", "accessCode", "isActive"]
     },

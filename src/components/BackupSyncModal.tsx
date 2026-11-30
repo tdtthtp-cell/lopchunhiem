@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   Database,
   Download,
@@ -9,12 +9,14 @@ import {
   RefreshCw,
   CloudUpload,
   Lock,
+  X,
 } from 'lucide-react';
 import { exportFullBackupJSON, resetAllToDefaults } from '../utils/storage';
 import { CurrentUser } from '../types';
 
 interface BackupSyncModalProps {
   currentUser: CurrentUser;
+  canSyncCloudData?: boolean;
   onClose: () => void;
   onDataRestored: () => void;
   onForceSyncAllToCloud?: () => Promise<void>;
@@ -22,6 +24,7 @@ interface BackupSyncModalProps {
 
 export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
   currentUser,
+  canSyncCloudData,
   onClose,
   onDataRestored,
   onForceSyncAllToCloud,
@@ -30,17 +33,36 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
 
+  // Close modal when pressing Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
   const isSuperOrTeacher =
     currentUser.role === 'super_admin' || currentUser.role === 'teacher';
   const canSyncCloudAndBackup =
-    isSuperOrTeacher ||
-    (currentUser.role === 'delegated' &&
-      Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
+    typeof canSyncCloudData === 'boolean'
+      ? canSyncCloudData
+      : isSuperOrTeacher ||
+        (currentUser.role === 'delegated' &&
+          Boolean(currentUser.delegatedPermissions?.canSyncCloudData));
 
   if (!canSyncCloudAndBackup) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-        <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 text-center space-y-3">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+        onClick={onClose}
+      >
+        <div
+          className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 text-center space-y-3"
+          onClick={(e) => e.stopPropagation()}
+        >
           <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6" />
           </div>
@@ -54,9 +76,10 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg transition-colors"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg transition-colors"
             >
-              Đóng
+              <X className="w-3.5 h-3.5" />
+              Đóng lại
             </button>
           </div>
         </div>
@@ -175,41 +198,52 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-          <div>
-            <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-              <Database className="w-5 h-5 text-indigo-600" />
-              Đồng Bộ Dữ Liệu Cloud & Sao Lưu Cục Bộ
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl max-w-lg w-full max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Pinned Header with explicit "Đóng" button */}
+        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 shrink-0">
+          <div className="min-w-0">
+            <h3 className="font-bold text-sm sm:text-base text-slate-900 flex items-center gap-2">
+              <Database className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 shrink-0" />
+              <span className="truncate">Đồng Bộ Dữ Liệu Cloud & Sao Lưu Cục Bộ</span>
             </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               Phân quyền hiện tại: <strong className="text-indigo-700">{currentUser.title} ({currentUser.name})</strong>
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 text-lg leading-none"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-bold transition-colors shrink-0 shadow-2xs"
+            title="Đóng cửa sổ đồng bộ dữ liệu"
           >
-            ✕
+            <X className="w-3.5 h-3.5" />
+            <span>Đóng</span>
           </button>
         </div>
 
-        {statusMsg && (
-          <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
-            <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{statusMsg}</span>
-          </div>
-        )}
+        {/* Scrollable Content Body */}
+        <div className="p-5 overflow-y-auto space-y-3 text-xs flex-1">
+          {statusMsg && (
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{statusMsg}</span>
+            </div>
+          )}
 
-        <div className="space-y-3.5 text-xs">
           {/* 1. Direct Cloud Firestore Sync Action */}
-          <div className="p-4 border border-emerald-200 bg-emerald-50/50 rounded-xl">
+          <div className="p-3.5 border border-emerald-200 bg-emerald-50/50 rounded-xl">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h4 className="font-bold text-emerald-950 text-sm flex items-center gap-1.5">
-                  <CloudUpload className="w-4 h-4 text-emerald-600" />
-                  Đồng bộ toàn bộ dữ liệu lên Cloud Firestore
+                  <CloudUpload className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Đồng bộ toàn bộ dữ liệu lên Cloud Firestore</span>
                 </h4>
                 <p className="text-emerald-800 mt-0.5 leading-relaxed">
                   Đẩy tức thì dữ liệu Học sinh, Nhật ký, Lịch & Nhắc việc, Báo cáo tài chính và Cấu hình lớp lên Cloud Firestore.
@@ -228,7 +262,7 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
           </div>
 
           {/* 2. Local Backup Action (.json) */}
-          <div className="p-4 border border-slate-200 rounded-xl hover:border-slate-300 transition-colors">
+          <div className="p-3.5 border border-slate-200 rounded-xl hover:border-slate-300 transition-colors">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h4 className="font-bold text-slate-900 text-sm">Sao lưu dữ liệu cục bộ (.json)</h4>
@@ -248,7 +282,7 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
           </div>
 
           {/* 3. Restore from Local Backup File */}
-          <div className="p-4 border border-slate-200 rounded-xl hover:border-slate-300 transition-colors">
+          <div className="p-3.5 border border-slate-200 rounded-xl hover:border-slate-300 transition-colors">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <h4 className="font-bold text-slate-900 text-sm">Khôi phục từ file sao lưu cục bộ</h4>
@@ -276,7 +310,7 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
 
           {/* 4. Reset Action (Only Super Admin or GVCN) */}
           {isSuperOrTeacher && (
-            <div className="p-4 border border-rose-100 bg-rose-50/40 rounded-xl">
+            <div className="p-3.5 border border-rose-100 bg-rose-50/40 rounded-xl">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h4 className="font-bold text-rose-900 text-sm">Khôi phục về dữ liệu mẫu</h4>
@@ -305,13 +339,18 @@ export const BackupSyncModal: React.FC<BackupSyncModalProps> = ({
           </div>
         </div>
 
-        <div className="flex justify-end pt-4 mt-4 border-t border-slate-100">
+        {/* Pinned Footer with prominent "Đóng lại" button */}
+        <div className="flex items-center justify-between px-5 py-3 border-t border-slate-200 bg-slate-50 shrink-0">
+          <span className="text-[11px] text-slate-400">
+            Nhấn nút Đóng lại hoặc phím Esc để thoát
+          </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg shadow-xs transition-colors"
           >
-            Đóng
+            <X className="w-3.5 h-3.5" />
+            Đóng lại
           </button>
         </div>
       </div>

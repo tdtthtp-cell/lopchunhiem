@@ -20,6 +20,13 @@ import {
   DEFAULT_MANUAL_ADJUSTMENTS,
 } from '../data/defaultLogs';
 
+export const DEFAULT_CLOUD_SYNC_PERMISSIONS = {
+  teacher: true,
+  treasurer: false,
+  monitor: false,
+  teamLeader: false,
+};
+
 export const DEFAULT_ACCESS_CODES: AccessCodesConfig = {
   teacher: 'CN230876',
   team1: 'TO1_2025',
@@ -28,6 +35,7 @@ export const DEFAULT_ACCESS_CODES: AccessCodesConfig = {
   team4: 'TO4_2025',
   monitor: 'BCS_2025',
   treasurer: 'TQ_2025',
+  cloudSyncPermissions: DEFAULT_CLOUD_SYNC_PERMISSIONS,
 };
 
 export const DEFAULT_DELEGATED_USERS: DelegatedUser[] = [
@@ -302,6 +310,7 @@ export const DEFAULT_HOMEROOM_CLASSES: HomeroomClass[] = [
       team4: 'TO4_2025',
       monitor: 'BCS_2025',
       treasurer: 'TQ_2025',
+      cloudSyncPermissions: { ...DEFAULT_CLOUD_SYNC_PERMISSIONS },
     },
     officers: {
       monitorName: 'Lý Quỳnh Nga',
@@ -335,6 +344,7 @@ export const DEFAULT_HOMEROOM_CLASSES: HomeroomClass[] = [
       team4: 'TO4_10A1',
       monitor: 'BCS_10A1',
       treasurer: 'TQ_10A1',
+      cloudSyncPermissions: { ...DEFAULT_CLOUD_SYNC_PERMISSIONS },
     },
     officers: {
       monitorName: 'Lê Quang Vinh',
@@ -368,6 +378,7 @@ export const DEFAULT_HOMEROOM_CLASSES: HomeroomClass[] = [
       team4: 'TO4_11A2',
       monitor: 'BCS_11A2',
       treasurer: 'TQ_11A2',
+      cloudSyncPermissions: { ...DEFAULT_CLOUD_SYNC_PERMISSIONS },
     },
     officers: {
       monitorName: 'Phạm Minh Quân',
@@ -588,6 +599,12 @@ export function loadStoredData() {
     }
     if (!parsedAccessCodes.treasurer) {
       parsedAccessCodes = { ...parsedAccessCodes, treasurer: 'TQ_2025' };
+    }
+    if (!parsedAccessCodes.cloudSyncPermissions) {
+      parsedAccessCodes = {
+        ...parsedAccessCodes,
+        cloudSyncPermissions: { ...DEFAULT_CLOUD_SYNC_PERMISSIONS },
+      };
     }
 
     const parsedStudents: Student[] = students

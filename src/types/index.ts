@@ -180,6 +180,13 @@ export interface NotificationRecord {
   status: 'sent' | 'copied' | 'ready';
 }
 
+export interface CloudSyncRolePermissions {
+  teacher: boolean;    // GVCN được phép thấy & sử dụng chức năng Đồng bộ dữ liệu lên Cloud / Sao lưu
+  treasurer: boolean;  // Thủ quỹ được phép thấy & sử dụng chức năng Đồng bộ dữ liệu lên Cloud
+  monitor: boolean;    // Ban cán sự (Lớp trưởng) được phép thấy & sử dụng chức năng Đồng bộ dữ liệu lên Cloud
+  teamLeader: boolean; // Tổ trưởng (Tổ 1-4) được phép thấy & sử dụng chức năng Đồng bộ dữ liệu lên Cloud
+}
+
 export interface AccessCodesConfig {
   teacher: string;    // Mã GVCN
   team1: string;      // Mã Tổ trưởng Tổ 1
@@ -188,6 +195,7 @@ export interface AccessCodesConfig {
   team4: string;      // Mã Tổ trưởng Tổ 4
   monitor: string;    // Mã Ban cán sự lớp
   treasurer?: string; // Mã Thủ quỹ lớp
+  cloudSyncPermissions?: CloudSyncRolePermissions; // Phân quyền đồng bộ dữ liệu lên Cloud Firestore theo vai trò
 }
 
 export type ScheduleFrequency = 'daily' | 'weekly' | 'monthly';
